@@ -18,6 +18,7 @@ Today a signer opens `/sign/{token}` and confirms their email. This adds a
 Database: `sign_requests.show_in_myhome`, `sign_signers.signed_via` (link / myhome),
 locked once signed. Functions: `myhome` and `sign` redeploy. No new table or library.
 
-How sure we are who signed: the team can see a borrower's MyHome code, and the
+How sure we are who signed: anyone who can open the contact in GoHighLevel can
+see the borrower's MyHome code (MPS HQ's own logins can't read it), and the
 code doesn't change, so a MyHome sign-in by itself proves less than it looks.
 Recommended: ask for the typed email again before signing there, and record it.
