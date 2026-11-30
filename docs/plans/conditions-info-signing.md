@@ -1,6 +1,6 @@
 # Conditions in MyHome, info requests and e-signing (plan, Connor 2026-11-30)
 
-Stages 1 and 2 are built and live (2026-11-30). Stage 3 is not; his OK first.
+All three stages are built and live (2026-11-30).
 
 His answers (2026-11-30): conditions already on files stay hidden until switched
 on; new ones show only when switched on; no person picked = both borrowers, one
@@ -38,7 +38,7 @@ neither does an item saved for the whole file (no contact).
 - Database: `document_requests.ask` (upload / info), `questions`, `answers`,
   `answered_at`. `myhome` and `document-upload` redeploys.
 
-## Stage 3: e-signing (inside MPS HQ)
+## Stage 3: e-signing (inside MPS HQ; live)
 
 - "Send for signature" on Docs & Conditions: an uploaded PDF, or a letter of
   explanation typed there (made into a PDF). Can be tied to a condition.

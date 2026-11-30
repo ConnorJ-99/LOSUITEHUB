@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { ClipboardPasteIcon, FileUpIcon, ListPlusIcon, MessageCircleQuestionIcon, PlusIcon, SearchIcon, SendIcon, Trash2Icon } from 'lucide-react'
+import { ClipboardPasteIcon, FileUpIcon, ListPlusIcon, MessageCircleQuestionIcon, PenLineIcon, PlusIcon, SearchIcon, SendIcon, Trash2Icon } from 'lucide-react'
 import { openRequestDocuments } from '@/components/documents/RequestDocumentsHost'
 import { toast } from 'sonner'
 import { cn } from 'cn'
@@ -21,6 +21,8 @@ import type { StepResult } from '@/lib/loanfile/workflow'
 import type { Flagged } from '@/lib/conditions/suggest'
 import { FlaggedNote, SuggestedConditions, useConditionSuggestions } from './SuggestedConditions'
 import { RequestRow, UploadLinks } from './ConditionDocuments'
+import { SendForSignatureDialog } from '@/components/sign/SendForSignatureDialog'
+import { SignRequests } from '@/components/sign/SignRequests'
 import { RequestInfoDialog } from './RequestInfoDialog'
 import { MyHomeSwitch } from './MyHomeSwitch'
 
@@ -62,6 +64,7 @@ export function ConditionsTab({ loan, step }: { loan: LoanProfile; step: StepRes
   const [picking, setPicking] = useState(false)
   // Request info: under this condition, or a new one ('new').
   const [asking, setAsking] = useState<Condition | 'new' | null>(null)
+  const [signing, setSigning] = useState<Condition | 'new' | null>(null)
   const [draft, setDraft] = useState('')
   const [ticked, setTicked] = useState<Set<string>>(new Set())
   const list = conditions.data ?? []
@@ -138,6 +141,12 @@ export function ConditionsTab({ loan, step }: { loan: LoanProfile; step: StepRes
               Request info
             </Button>
           )}
+          {loan.stage !== 'closed' && (
+            <Button size="sm" variant="outline" onClick={() => setSigning('new')} title="Type a letter or pick a PDF for people to sign">
+              <PenLineIcon />
+              Send for signature
+            </Button>
+          )}
         </div>
       }
     >
@@ -171,6 +180,7 @@ export function ConditionsTab({ loan, step }: { loan: LoanProfile; step: StepRes
                 onTick={(on) => setTicked((s) => { const n = new Set(s); if (on) n.add(c.id); else n.delete(c.id); return n })}
                 onRequestDocs={() => openRequestDocuments(loan.id, c.id)}
                 onRequestInfo={loan.stage === 'closed' ? undefined : () => setAsking(c)}
+                onSign={loan.stage === 'closed' ? undefined : () => setSigning(c)}
                 busy={update.isPending}
                 onChange={(changes) => change(c, changes)}
                 onRemove={async () => (await confirmAction('Remove this condition? Documents asked for under it stay on the file.', { confirmLabel: 'Remove', destructive: true })) && remove.mutate(c.id, { onError: (e) => toast.error(e.message) })}
@@ -206,16 +216,18 @@ export function ConditionsTab({ loan, step }: { loan: LoanProfile; step: StepRes
         </Button>
       </div>
 
+      <SignRequests loan={loan} />
       <UploadLinks loanId={loan.id} requests={asked} whoName={whoName} />
 
       {pasting && <PasteDialog onClose={() => setPasting(false)} onAdd={(items) => add.mutate({ items, after: lastPosition }, { onSuccess: () => (toast.success(`Added ${items.length} condition${items.length === 1 ? '' : 's'}`), setPasting(false)), onError: (e) => toast.error(e.message) })} busy={add.isPending} />}
+      {signing && <SendForSignatureDialog loan={loan} condition={signing === 'new' ? null : signing} onClose={() => setSigning(null)} />}
       {asking && <RequestInfoDialog loan={loan} condition={asking === 'new' ? null : asking} requests={asking === 'new' ? [] : requestsUnder(asking, asked)} contactId={asking === 'new' ? null : (asking.contactId ?? null)} onClose={() => setAsking(null)} />}
       {picking && <CatalogDialog loan={loan} conditions={list} lastPosition={lastPosition} onClose={() => setPicking(false)} />}
     </Card>
   )
 }
 
-function ConditionRow({ n, c, flag, busy, ticked, onTick, onChange, onRemove, onRequestDocs, onRequestInfo, children }: { n: number; c: Condition; flag: Flagged | undefined; busy: boolean; ticked: boolean; onTick: (on: boolean) => void; onChange: (changes: ConditionChanges) => void; onRemove: () => void; onRequestDocs: () => void; onRequestInfo?: () => void; children: ReactNode }) {
+function ConditionRow({ n, c, flag, busy, ticked, onTick, onChange, onRemove, onRequestDocs, onRequestInfo, onSign, children }: { n: number; c: Condition; flag: Flagged | undefined; busy: boolean; ticked: boolean; onTick: (on: boolean) => void; onChange: (changes: ConditionChanges) => void; onRemove: () => void; onRequestDocs: () => void; onRequestInfo?: () => void; onSign?: () => void; children: ReactNode }) {
   const open = isOpen(c)
   return (
     <li className="grid gap-2 py-3 md:grid-cols-[2.75rem_minmax(0,1fr)_auto]">
@@ -263,7 +275,7 @@ function ConditionRow({ n, c, flag, busy, ticked, onTick, onChange, onRemove, on
         <FlaggedNote flag={flag} />
         {children}
       </div>
-      <div className="flex flex-wrap items-start justify-end gap-1 justify-self-end">
+      <div className="flex flex-wrap items-start justify-end gap-1 justify-self-end md:max-w-64">
         {open && (
           <Button size="xs" variant="outline" onClick={onRequestDocs} title="Ask the borrower for documents for this condition">
             <FileUpIcon />
@@ -274,6 +286,12 @@ function ConditionRow({ n, c, flag, busy, ticked, onTick, onChange, onRemove, on
           <Button size="xs" variant="outline" onClick={onRequestInfo} title="Ask the borrower to type answers for this condition">
             <MessageCircleQuestionIcon />
             Request info
+          </Button>
+        )}
+        {open && onSign && (
+          <Button size="xs" variant="outline" onClick={onSign} title="Send something for signature for this condition">
+            <PenLineIcon />
+            Get signed
           </Button>
         )}
         <Button size="icon-sm" variant="ghost" aria-label={`Remove condition ${n}`} className="text-muted-foreground hover:text-destructive" onClick={onRemove}>

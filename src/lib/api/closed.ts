@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '@/lib/auth/context'
 import type { ImportRow, RowResult } from '@/lib/import/clients'
 import type { LoanPurpose } from '@/lib/pipeline/stages'
+import { callSign } from './sign'
 import { db, keys, num, unwrap } from './client'
 import { reassignLoan, saveLoanDetails } from './loans'
 import type { MemberRef, MortgageType, Occupancy } from './types'
@@ -408,6 +409,8 @@ export function useDeleteLead() {
         if (removed.error) throw new Error(removed.error.message)
       }
       unwrap(await db().rpc('delete_lead', { p_loan_id: loanId }))
+      // Its signing PDFs go too. The file is already gone, so a problem here doesn't undo that.
+      await callSign({ action: 'purge', organizationId, loanId }).catch(() => null)
     },
     onSuccess: (_data, { loanId }) => {
       queryClient.removeQueries({ queryKey: keys.loan(loanId) })
