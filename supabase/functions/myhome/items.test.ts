@@ -37,4 +37,12 @@ describe('what a borrower sees in MyHome', () => {
     expect(myHomeItems(rows, 'sam')).toEqual([rows[1]])
     expect(myHomeItems(rows, 'pat')).toEqual([rows[0]])
   })
+  it('an info request follows its condition: hidden when off, not asked once it is cleared', () => {
+    const info = (over: Partial<MyHomeItem> = {}) => item({ rule_key: 'info_bcd', ask: 'info', ...over })
+    expect(sees(info())).toBe(true)
+    expect(sees(info({ condition: cond({ show_in_myhome: false }) }))).toBe(false)
+    expect(sees(info({ condition: cond({ contact_id: 'sam' }) }))).toBe(false)
+    expect(sees(info({ contact_id: 'pat', condition: cond({ status: 'cleared' }) }))).toBe(false)
+    expect(sees(info({ contact_id: 'pat', status: 'received', condition: cond({ status: 'cleared' }) }))).toBe(true)
+  })
 })

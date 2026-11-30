@@ -10,6 +10,7 @@
 //   view        the requested items with their instructions, status and files
 //   upload_url  a one-time signed upload into the file's private folder, for an
 //               item on this link (PDF or photo, up to 10 MB)
+//   answer      saves the answers to an info request (info.ts) and marks it received
 //   uploaded    records the upload on the Documents tab, tagged with the item,
 //               and marks the item received
 // A portal link (kind 'portal', the borrower portal) also has:
@@ -21,6 +22,8 @@
 // Never sends a message. Never returns anything else about the loan.
 
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2.118.0'
+import { cleanAnswers, infoFor, type InfoAnswers, type InfoQuestion } from './info.ts'
+import { myHomeItems, type MyHomeItem } from '../myhome/items.ts'
 import { groupByHome, homeRequestProblem, portalStep, stepMessage, type HomeRequestInput, type PortalDoc, type PortalMilestone, type PortalStage, type PortalView, type RequestStatus } from './portal.ts'
 import { NOT_VERIFIED, SESSION_HOURS, canUpload, emailMatches, expiredText, fileProblem, isLocked, linkState, safeFileName, sessionValid, type UploadItem, type UploadLo } from './rules.ts'
 
@@ -103,14 +106,21 @@ interface ItemRow {
   due_on: string | null
   kind: string
   document_id: string | null
+  ask: string
+  questions: InfoQuestion[] | null
+  answers: InfoAnswers | null
 }
 
 /** A request link's own items; a portal link's: every request for its borrower on the file. */
 async function itemsOf(db: SupabaseClient, l: LinkRow): Promise<ItemRow[]> {
-  const q = db.from('document_requests').select('id, label, instructions, status, reject_reason, due_on, kind, document_id').neq('status', 'waived').order('requested_at')
-  const r = await (l.kind === 'portal' ? q.eq('loan_id', l.loan_id).eq('contact_id', l.contact_id) : q.eq('link_id', l.id))
+  const q = db.from('document_requests').select('id, label, instructions, status, reject_reason, due_on, kind, document_id, ask, questions, answers, contact_id, condition_id, rule_key, condition:loan_conditions!document_requests_condition_id_fkey ( show_in_myhome, contact_id, status )').neq('status', 'waived').order('requested_at')
+  const r = await (l.kind === 'portal' ? q.eq('loan_id', l.loan_id).or(`contact_id.eq.${l.contact_id},contact_id.is.null`) : q.eq('link_id', l.id))
   if (r.error) throw new Error(r.error.message)
-  return r.data as ItemRow[]
+  const rows = r.data as unknown as (ItemRow & MyHomeItem)[]
+  if (l.kind !== 'portal') return rows
+  // Documents: theirs, as before. Info requests follow the same rule as MyHome (a condition switched off hides them).
+  const info = new Set(myHomeItems(rows.filter((i) => i.ask === 'info'), l.contact_id).map((i) => i.id))
+  return rows.filter((i) => (i.ask === 'info' ? info.has(i.id) : i.contact_id === l.contact_id))
 }
 
 const PUBLISHABLE = ['preapproval_letter', 'fee_worksheet', 'loan_comparison']
@@ -202,6 +212,7 @@ Deno.serve(async (request) => {
         rejectReason: i.status === 'rejected' ? i.reject_reason : null,
         dueOn: i.due_on,
         files: files.filter((f) => f.document_request_id === i.id).map((f) => ({ name: f.file_name, uploadedAt: f.created_at })),
+        ...infoFor(i, l.contact_id),
       }))
       const lo = await loCard(db, l)
       if (l.kind === 'portal') return reply(200, { state: 'open', kind: 'portal', items: out, lo, portal: await portalView(db, l) })
@@ -262,12 +273,33 @@ Deno.serve(async (request) => {
       return reply(200, { ok: true })
     }
 
+    if (body.action === 'answer') {
+      const l = await withSession(db, body)
+      if (l instanceof Response) return l
+      const item = (await itemsOf(db, l)).find((i) => i.id === body.itemId && i.ask === 'info')
+      if (!item) return reply(400, { error: 'Pick one of the items on this page.' })
+      if (!canUpload(item.status)) return reply(409, { error: 'This item is already done. Nothing more is needed.' })
+      const clean = cleanAnswers(item.questions ?? [], body.answers)
+      if (!clean.ok) return reply(400, { error: 'Check the answers marked below.', problems: clean.problems })
+      const person = await db.from('contacts').select('first_name, last_name').eq('id', l.contact_id).single()
+      if (person.error) throw new Error(person.error.message)
+      const p = person.data as { first_name: string; last_name: string | null }
+      const answers: InfoAnswers = { values: clean.values, by: l.contact_id, name: `${p.first_name} ${p.last_name ?? ''}`.trim() }
+      const now = new Date().toISOString()
+      const r = await db.from('document_requests').update({ answers, answered_at: now, status: 'received', received_at: now, reviewed_at: null, reject_reason: null }).eq('id', item.id).in('status', ['requested', 'rejected', 'received']).select('id')
+      if (r.error) throw new Error(r.error.message)
+      if (!r.data?.length) return reply(409, { error: 'This item is already done. Nothing more is needed.' })
+      await event(db, l, 'upload')
+      return reply(200, { ok: true })
+    }
+
     if (body.action === 'upload_url' || body.action === 'uploaded') {
       const l = await withSession(db, body)
       if (l instanceof Response) return l
       if (typeof body.itemId !== 'string' || !UUID.test(body.itemId)) return reply(400, { error: 'Pick one of the items on this page.' })
       const item = (await itemsOf(db, l)).find((i) => i.id === body.itemId)
       if (!item) return reply(400, { error: 'Pick one of the items on this page.' })
+      if (item.ask === 'info') return reply(400, { error: 'This one needs answers, not a file.' })
       if (!canUpload(item.status)) return reply(409, { error: 'This item is already done. Nothing more is needed.' })
       const file = { name: String(body.fileName ?? ''), size: Number(body.size ?? 0), type: String(body.type ?? '') }
       const problem = fileProblem(file)

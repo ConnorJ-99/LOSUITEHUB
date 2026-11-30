@@ -69,4 +69,14 @@ describe('reminders and conditions', () => {
     expect(conditionReady([{ conditionId: 'c', status: 'reviewed' }, { conditionId: 'c', status: 'waived' }, { conditionId: 'x', status: 'requested' }], 'c')).toBe(true)
     expect(conditionReady([], 'c')).toBe(false)
   })
+  it('an info request goes back out only to whom it was asked, and the words say questions', () => {
+    const info = { id: 'r1', contactId: 'pat', ruleKey: 'info_bcd', status: 'requested' as const }
+    const pick = { key: 'info_bcd', label: 'Current address', instructions: '', kind: 'other' as const, conditionId: 'c1' }
+    expect(planRequest([info], [pick], 'pat').reuse.map((r) => r.id)).toEqual(['r1'])
+    expect(planRequest([info], [pick], 'sam')).toMatchObject({ add: [], reuse: [], skip: [{ why: 'it was asked of someone else' }] })
+    expect(planRequest([{ ...info, contactId: null }], [pick], 'sam').reuse).toHaveLength(1)
+    const m = uploadMessages({ firstName: 'Pat', loName: 'Lo', url: 'https://x/u/1', items: [{ label: 'Current address', instructions: '', info: true }], dueOn: null })
+    expect(m.text).toContain('answer a few questions')
+    expect(m.text).not.toContain('PDF')
+  })
 })

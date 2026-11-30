@@ -6,7 +6,7 @@ import { employmentMonthlyIncome } from '@/lib/calc'
 import { formatIsoDate, joinMonths, splitMonths } from '@/lib/dates'
 import { formatCurrency } from '@/lib/format'
 import { labelFor, OTHER_INCOME_OPTIONS, type EmploymentStatus, type OtherIncomeType } from '@/lib/urla/options'
-import { AddButton, EditDialog, ListRow, SectionCard, SubHeading } from './parts'
+import { AddButton, EditDialog, ListRow, SectionActions, SectionCard, SubHeading } from './parts'
 import { rowPrefixes } from '@/lib/aifill/badges'
 
 const STATUS_OPTIONS = [
@@ -121,7 +121,7 @@ function EmploymentDialog({
 }
 
 /** Sections 1b–1d: current, additional and previous employment. */
-export function EmploymentSection({ loanId, organizationId, borrower }: { loanId: string; organizationId: string; borrower: ApplicationBorrower }) {
+export function EmploymentSection({ loanId, organizationId, borrower, onAsk }: { loanId: string; organizationId: string; borrower: ApplicationBorrower; onAsk?: () => void }) {
   const remove = useDeleteRow(loanId, 'employments')
   const [editing, setEditing] = useState<{ employment: Employment | null; status: EmploymentStatus } | null>(null)
   const current = borrower.employments.filter((e) => e.status === 'current')
@@ -154,7 +154,7 @@ export function EmploymentSection({ loanId, organizationId, borrower }: { loanId
       id="section-1-employment"
       title="1b–1d. Employment"
       description="Current job first. Add previous jobs to cover 2 years."
-      action={<AddButton label="Add job" onClick={() => setEditing({ employment: null, status: current.length ? 'previous' : 'current' })} />}
+      action={<SectionActions onAsk={onAsk}><AddButton label="Add job" onClick={() => setEditing({ employment: null, status: current.length ? 'previous' : 'current' })} /></SectionActions>}
     >
       {borrower.employments.length === 0 ? (
         <p className="text-sm text-muted-foreground">No employment yet.</p>

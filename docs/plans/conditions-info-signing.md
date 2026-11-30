@@ -1,6 +1,6 @@
 # Conditions in MyHome, info requests and e-signing (plan, Connor 2026-11-30)
 
-Stage 1 is built and live (2026-11-30). Stages 2 and 3 are not; his OK after each.
+Stages 1 and 2 are built and live (2026-11-30). Stage 3 is not; his OK first.
 
 His answers (2026-11-30): conditions already on files stay hidden until switched
 on; new ones show only when switched on; no person picked = both borrowers, one
@@ -25,7 +25,7 @@ neither does an item saved for the whole file (no contact).
 - Database: `loan_conditions.show_in_myhome`, `borrower_label`, `contact_id`,
   and a trigger that keeps the item. `myhome` redeploy. Nothing is sent.
 
-## Stage 2: info requests
+## Stage 2: info requests (live)
 
 - "Request info": pick ready-made questions (address, employer, debt balance and
   payment, rent, account balance, dates) or type your own (text, money, date,

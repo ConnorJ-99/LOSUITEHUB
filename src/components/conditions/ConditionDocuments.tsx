@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { InfoAnswersBox } from './InfoAnswersBox'
 import { FileTextIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from 'cn'
@@ -27,7 +28,7 @@ const STATUS: Record<RequestStatus, { label: string; className: string }> = {
 const day = (iso: string | null) => (iso ? formatIsoDate(iso.slice(0, 10)) : '')
 
 /** One document asked for: who it's from, its files, and Accept / Reject / Waive. */
-export function RequestRow({ request, requests, docs, loanId, files, who }: { request: DocumentRequest; requests: DocumentRequest[]; docs: LoanDocument[]; loanId: string; files: ItemFile[]; who: string | null }) {
+export function RequestRow({ request, requests, docs, loanId, organizationId, files, who }: { request: DocumentRequest; organizationId: string; requests: DocumentRequest[]; docs: LoanDocument[]; loanId: string; files: ItemFile[]; who: string | null }) {
   const update = useUpdateDocumentRequest(loanId)
   const review = useReviewItem(loanId)
   const conditions = useConditions(loanId)
@@ -46,7 +47,7 @@ export function RequestRow({ request, requests, docs, loanId, files, who }: { re
           if (!cond || cond.status === 'cleared' || cond.status === 'waived') return
           const after = requests.map((r) => ({ conditionId: r.conditionId ?? null, status: r.id === request.id ? ('reviewed' as const) : r.status }))
           if (!conditionReady(after, cond.id)) return
-          if (await confirmAction(`Every document for the condition "${cond.body}" is accepted. Mark the condition cleared?`, { confirmLabel: 'Mark cleared' }))
+          if (await confirmAction(`Everything asked for under the condition "${cond.body}" is accepted. Mark the condition cleared?`, { confirmLabel: 'Mark cleared' }))
             updateCondition.mutate({ id: cond.id, changes: { status: 'cleared' } }, { onSuccess: () => toast.success('Condition cleared'), onError: fail })
         },
         onError: fail,
@@ -68,6 +69,7 @@ export function RequestRow({ request, requests, docs, loanId, files, who }: { re
   const match = request.status === 'requested' ? matchingDocument(request, docs, requests) : null
   const linked = request.documentId ? docs.find((d) => d.id === request.documentId) : undefined
   const s = STATUS[request.status]
+  const info = request.ask === 'info'
   const dates = [`Asked ${day(request.requestedAt)}`, request.receivedAt && `received ${day(request.receivedAt)}`, request.reviewedAt && `reviewed ${day(request.reviewedAt)}`].filter(Boolean).join(' · ')
 
   return (
@@ -84,6 +86,7 @@ export function RequestRow({ request, requests, docs, loanId, files, who }: { re
         </p>
         {request.instructions && <p className="text-xs text-muted-foreground italic">{request.instructions}</p>}
         {request.status === 'rejected' && request.rejectReason && <p className="text-xs text-red-700">Sent back: {request.rejectReason}</p>}
+        {info && <InfoAnswersBox request={request} loanId={loanId} organizationId={organizationId} />}
         {files.length > 0 && (
           <p className="mt-0.5 flex flex-wrap gap-x-2 text-xs">
             {files.map((f) => (
@@ -96,7 +99,7 @@ export function RequestRow({ request, requests, docs, loanId, files, who }: { re
         )}
         {rejecting && (
           <div className="mt-1.5 space-y-1.5">
-            <TextArea label="What's wrong (the borrower sees this)" value={reason} onChange={setReason} rows={2} placeholder="e.g. Page 2 of 3 is missing" />
+            <TextArea label="What's wrong (the borrower sees this)" value={reason} onChange={setReason} rows={2} placeholder={info ? 'e.g. Please add the apartment number' : 'e.g. Page 2 of 3 is missing'} />
             <div className="flex gap-1.5">
               <Button size="xs" variant="destructive" disabled={!reason.trim() || review.isPending} onClick={reject}>
                 Send back
@@ -120,7 +123,7 @@ export function RequestRow({ request, requests, docs, loanId, files, who }: { re
       <div className="flex gap-1">
         {request.status === 'requested' && (
           <>
-            <Button size="xs" variant="outline" disabled={update.isPending} onClick={() => move('received', null)}>
+            <Button size="xs" variant="outline" disabled={update.isPending} title={info ? 'You got it another way (a call, a text)' : undefined} onClick={() => move('received', null)}>
               Mark received
             </Button>
             <Button size="xs" variant="ghost" disabled={update.isPending} onClick={() => move('waived')}>
@@ -148,7 +151,7 @@ export function RequestRow({ request, requests, docs, loanId, files, who }: { re
             Undo
           </Button>
         )}
-        <Button size="xs" variant="ghost" disabled={remove.isPending} onClick={async () => (await confirmAction(`Stop asking for "${request.label}"? The condition stays.`, { confirmLabel: 'Remove', destructive: true })) && remove.mutate(request.id, { onError: fail })}>
+        <Button size="xs" variant="ghost" disabled={remove.isPending} onClick={async () => (await confirmAction(request.answers ? `Remove "${request.label}" and the answers? The condition stays.` : `Stop asking for "${request.label}"? The condition stays.`, { confirmLabel: 'Remove', destructive: true })) && remove.mutate(request.id, { onError: fail })}>
           Remove
         </Button>
       </div>

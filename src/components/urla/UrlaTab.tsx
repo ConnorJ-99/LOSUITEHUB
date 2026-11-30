@@ -15,6 +15,8 @@ import type { LoanProfile } from '@/lib/api/types'
 import { useApplication, useRemoveBorrower } from '@/lib/api/urla'
 import { formatCurrency, formatPercent } from '@/lib/format'
 import { fullName } from '@/lib/pipeline/helpers'
+import { RequestInfoDialog } from '@/components/conditions/RequestInfoDialog'
+import type { InfoTopic } from '../../../supabase/functions/document-upload/info'
 import { AddressesSection } from './AddressesSection'
 import { AssetsSection, LiabilitiesSection } from './AssetLiabilitySections'
 import { CoBorrowerDialog } from './CoBorrowerDialog'
@@ -90,6 +92,7 @@ export function UrlaTab({ loan, validation = null, onCompleteFields }: { loan: L
   }
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
+  const [asking, setAsking] = useState<InfoTopic | null>(null)
   const [confirmRemove, setConfirmRemove] = useState(false)
 
   if (app.isLoading) return <p className="py-12 text-center text-sm text-muted-foreground">Loading 1003…</p>
@@ -196,11 +199,11 @@ export function UrlaTab({ loan, validation = null, onCompleteFields }: { loan: L
 
           <div className="space-y-4">
             <PersonSection key={borrowerKey} loanId={loan.id} borrower={borrower} />
-            <AddressesSection loanId={loan.id} organizationId={loan.organizationId} borrower={borrower} />
-            <EmploymentSection loanId={loan.id} organizationId={loan.organizationId} borrower={borrower} />
+            <AddressesSection loanId={loan.id} organizationId={loan.organizationId} borrower={borrower} onAsk={withPrequal ? () => setAsking('current_address') : undefined} />
+            <EmploymentSection loanId={loan.id} organizationId={loan.organizationId} borrower={borrower} onAsk={withPrequal ? () => setAsking('current_job') : undefined} />
             <OtherIncomeSection loanId={loan.id} organizationId={loan.organizationId} borrower={borrower} />
-            <AssetsSection loanId={loan.id} organizationId={loan.organizationId} borrowers={borrowers} assets={assets} />
-            <LiabilitiesSection loanId={loan.id} organizationId={loan.organizationId} borrowers={borrowers} liabilities={liabilities} />
+            <AssetsSection loanId={loan.id} organizationId={loan.organizationId} borrowers={borrowers} assets={assets} onAsk={withPrequal ? () => setAsking('account') : undefined} />
+            <LiabilitiesSection loanId={loan.id} organizationId={loan.organizationId} borrowers={borrowers} liabilities={liabilities} onAsk={withPrequal ? () => setAsking('debt') : undefined} />
             <RealEstateSection loan={loan} />
             <LoanInfoSection key={JSON.stringify(loanDetailsForKey)} loan={loan} subject={subject} scenario={scenario} assets={assets} />
             <DeclarationsSection key={`d-${declarationsKey}`} loanId={loan.id} borrower={borrower} isPurchase={isPurchase} />
@@ -271,6 +274,8 @@ export function UrlaTab({ loan, validation = null, onCompleteFields }: { loan: L
           onClose={() => setExporting(false)}
         />
       )}
+
+      {asking && <RequestInfoDialog loan={loan} topic={asking} contactId={borrower.contactId} onClose={() => setAsking(null)} />}
 
       {adding && (
         <CoBorrowerDialog

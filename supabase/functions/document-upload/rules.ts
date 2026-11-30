@@ -21,6 +21,9 @@ export interface UploadItem {
   rejectReason: string | null
   dueOn: string | null
   files: { name: string; uploadedAt: string }[]
+  /** An info request (info.ts): what's asked, and this person's own answers. Absent = an upload. */
+  questions?: { id: string; label: string; type: 'text' | 'money' | 'date' | 'yes_no' | 'choice' | 'phone' | 'state' | 'zip' | 'last4'; required: boolean; options?: string[]; field?: string }[]
+  answers?: Record<string, string>
 }
 
 /** The loan officer's card on the page. */

@@ -17,7 +17,7 @@ import {
   type GiftSource,
   type LiabilityType,
 } from '@/lib/urla/options'
-import { AddButton, EditDialog, ListRow, SectionCard, SubHeading } from './parts'
+import { AddButton, EditDialog, ListRow, SectionActions, SectionCard, SubHeading } from './parts'
 import { rowPrefixes } from '@/lib/aifill/badges'
 
 const last4 = (v: string) => v.replace(/\D/g, '').slice(-4)
@@ -110,7 +110,7 @@ function AssetDialog({ loanId, organizationId, borrowers, asset, onClose }: { lo
 }
 
 /** Sections 2a, 2b and 4d: accounts, other assets and credits, gifts and grants. */
-export function AssetsSection({ loanId, organizationId, borrowers, assets }: { loanId: string; organizationId: string; borrowers: ApplicationBorrower[]; assets: Asset[] }) {
+export function AssetsSection({ loanId, organizationId, borrowers, assets, onAsk }: { loanId: string; organizationId: string; borrowers: ApplicationBorrower[]; assets: Asset[]; onAsk?: () => void }) {
   const remove = useDeleteRow(loanId, 'assets')
   const [editing, setEditing] = useState<{ asset: Asset | null } | null>(null)
   const total = assets.reduce((s, a) => s + a.amount, 0)
@@ -124,7 +124,7 @@ export function AssetsSection({ loanId, organizationId, borrowers, assets }: { l
       id="section-2"
       title="2a–2b, 4d. Assets, credits and gifts"
       description={assets.length ? `Total ${formatCurrency(total)}` : undefined}
-      action={<AddButton label="Add asset" onClick={() => setEditing({ asset: null })} />}
+      action={<SectionActions onAsk={onAsk}><AddButton label="Add asset" onClick={() => setEditing({ asset: null })} /></SectionActions>}
     >
       {assets.length === 0 ? (
         <p className="text-sm text-muted-foreground">No assets yet: checking, savings, retirement, earnest money, gifts…</p>
@@ -210,7 +210,7 @@ function LiabilityDialog({ loanId, organizationId, borrowers, liability, onClose
 }
 
 /** Sections 2c and 2d: debts and other monthly obligations. */
-export function LiabilitiesSection({ loanId, organizationId, borrowers, liabilities }: { loanId: string; organizationId: string; borrowers: ApplicationBorrower[]; liabilities: Liability[] }) {
+export function LiabilitiesSection({ loanId, organizationId, borrowers, liabilities, onAsk }: { loanId: string; organizationId: string; borrowers: ApplicationBorrower[]; liabilities: Liability[]; onAsk?: () => void }) {
   const remove = useDeleteRow(loanId, 'liabilities')
   const [editing, setEditing] = useState<{ liability: Liability | null } | null>(null)
   const monthly = monthlyDebtPayments(liabilities)
@@ -220,7 +220,7 @@ export function LiabilitiesSection({ loanId, organizationId, borrowers, liabilit
       id="section-2-liabilities"
       title="2c–2d. Liabilities and expenses"
       description={liabilities.length ? `${formatCurrency(monthly)}/mo after payoffs` : undefined}
-      action={<AddButton label="Add liability" onClick={() => setEditing({ liability: null })} />}
+      action={<SectionActions onAsk={onAsk}><AddButton label="Add liability" onClick={() => setEditing({ liability: null })} /></SectionActions>}
     >
       {liabilities.length === 0 ? (
         <p className="text-sm text-muted-foreground">No liabilities yet: credit cards, auto and student loans, alimony, child support…</p>

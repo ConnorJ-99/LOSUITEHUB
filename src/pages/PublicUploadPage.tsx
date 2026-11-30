@@ -16,6 +16,7 @@ import { formatPhone } from '@/lib/pipeline/helpers'
 import { isSupabaseConfigured } from '@/lib/supabase'
 import { borrowerDocStatus, type PortalView } from '../../supabase/functions/document-upload/portal'
 import { ALLOWED_TYPES, fileProblem, stillNeeded, type UploadItem, type UploadLo } from '../../supabase/functions/document-upload/rules'
+import { InfoItemCard } from './InfoItemCard'
 import { ApplicationWizard } from './ApplicationWizard'
 import { DocProgress, LettersAndHomes, PortalHeader } from './PublicPortal'
 
@@ -196,15 +197,15 @@ export function Items({ call, put, items, portal, onChanged, onExpired }: { call
   return (
     <section className="space-y-3">
       <div>
-        <Title className={`${portal ? 'text-lg' : 'text-xl'} font-bold tracking-tight`}>{portal ? 'My documents' : 'Upload your documents'}</Title>
+        <Title className={`${portal ? 'text-lg' : 'text-xl'} font-bold tracking-tight`}>{portal ? (items.some((i) => i.questions) ? 'My documents and questions' : 'My documents') : items.some((i) => i.questions) ? 'What your loan officer needs' : 'Upload your documents'}</Title>
         <p className="mt-0.5 text-sm text-muted-foreground">
-          {portal && items.length === 0 ? 'Nothing is needed from you right now.' : left ? `${left} item${left === 1 ? '' : 's'} still needed.` : "That's everything for now. Thank you!"} {items.length > 0 && 'PDFs or photos, up to 10 MB each. You can add more than one file per item.'}
+          {portal && items.length === 0 ? 'Nothing is needed from you right now.' : left ? `${left} item${left === 1 ? '' : 's'} still needed.` : "That's everything for now. Thank you!"} {items.some((i) => !i.questions) && 'PDFs or photos, up to 10 MB each. You can add more than one file per item.'}
         </p>
       </div>
       {portal && <DocProgress items={items} />}
-      {items.map((i) => (
-        <ItemCard key={i.id} call={call} put={put} item={i} onChanged={onChanged} onExpired={onExpired} />
-      ))}
+      {items.map((i) =>
+        i.questions ? <InfoItemCard key={i.id} call={call} item={i} onChanged={onChanged} onExpired={onExpired} /> : <ItemCard key={i.id} call={call} put={put} item={i} onChanged={onChanged} onExpired={onExpired} />,
+      )}
     </section>
   )
 }

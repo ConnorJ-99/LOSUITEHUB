@@ -15,6 +15,8 @@ import { employmentDocs } from '@/lib/conditions/employment'
 import { todayIso } from '@/lib/dates'
 import { CATEGORY_LABEL, ruleKeyOf, type CatalogCategory, type CatalogItem, type PickedItem } from '@/lib/documents/uploadRequests'
 
+import { isInfoItem } from '../../../supabase/functions/document-upload/info'
+
 const NONE = 'none'
 const fromCatalog = (c: CatalogItem, conditionId: string | null): PickedItem => ({ key: c.key, label: c.label, instructions: c.instructions, kind: c.kind, conditionId })
 
@@ -216,7 +218,7 @@ export function RequestDocumentsDialog({ loan, conditionId = null, initialItems,
                   size="xs"
                   variant="outline"
                   disabled={!presetName.trim() || savePreset.isPending}
-                  onClick={() => savePreset.mutate({ name: presetName, items: picked }, { onSuccess: () => (toast.success('Preset saved'), setPresetName('')), onError: (e) => toast.error(e.message) })}
+                  onClick={() => savePreset.mutate({ name: presetName, items: picked.filter((p) => !isInfoItem(p.key ?? '')) }, { onSuccess: () => (toast.success('Preset saved'), setPresetName('')), onError: (e) => toast.error(e.message) })}
                 >
                   Save preset
                 </Button>

@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { ClipboardPasteIcon, FileUpIcon, ListPlusIcon, PlusIcon, SearchIcon, SendIcon, Trash2Icon } from 'lucide-react'
+import { ClipboardPasteIcon, FileUpIcon, ListPlusIcon, MessageCircleQuestionIcon, PlusIcon, SearchIcon, SendIcon, Trash2Icon } from 'lucide-react'
 import { openRequestDocuments } from '@/components/documents/RequestDocumentsHost'
 import { toast } from 'sonner'
 import { cn } from 'cn'
@@ -21,6 +21,7 @@ import type { StepResult } from '@/lib/loanfile/workflow'
 import type { Flagged } from '@/lib/conditions/suggest'
 import { FlaggedNote, SuggestedConditions, useConditionSuggestions } from './SuggestedConditions'
 import { RequestRow, UploadLinks } from './ConditionDocuments'
+import { RequestInfoDialog } from './RequestInfoDialog'
 import { MyHomeSwitch } from './MyHomeSwitch'
 
 const STATUS_CLASS: Record<ConditionStatus, string> = {
@@ -59,6 +60,8 @@ export function ConditionsTab({ loan, step }: { loan: LoanProfile; step: StepRes
   const markStep = useMarkStep(loan.id, loan.organizationId)
   const [pasting, setPasting] = useState(false)
   const [picking, setPicking] = useState(false)
+  // Request info: under this condition, or a new one ('new').
+  const [asking, setAsking] = useState<Condition | 'new' | null>(null)
   const [draft, setDraft] = useState('')
   const [ticked, setTicked] = useState<Set<string>>(new Set())
   const list = conditions.data ?? []
@@ -106,7 +109,7 @@ export function ConditionsTab({ loan, step }: { loan: LoanProfile; step: StepRes
     rs.length > 0 && (
       <ul className="divide-y rounded-md border bg-muted/30 px-2">
         {rs.map((r) => (
-          <RequestRow key={r.id} request={r} requests={asked} docs={docs.data ?? []} loanId={loan.id} files={(files.data ?? []).filter((f) => f.requestId === r.id)} who={showWho || r.contactId === null ? whoName(r.contactId) : null} />
+          <RequestRow key={r.id} request={r} organizationId={loan.organizationId} requests={asked} docs={docs.data ?? []} loanId={loan.id} files={(files.data ?? []).filter((f) => f.requestId === r.id)} who={showWho || r.contactId === null ? whoName(r.contactId) : null} />
         ))}
       </ul>
     )
@@ -129,6 +132,12 @@ export function ConditionsTab({ loan, step }: { loan: LoanProfile; step: StepRes
             <ClipboardPasteIcon />
             Paste conditions
           </Button>
+          {loan.stage !== 'closed' && (
+            <Button size="sm" variant="outline" onClick={() => setAsking('new')} title="Ask the borrower to type answers instead of uploading">
+              <MessageCircleQuestionIcon />
+              Request info
+            </Button>
+          )}
         </div>
       }
     >
@@ -161,6 +170,7 @@ export function ConditionsTab({ loan, step }: { loan: LoanProfile; step: StepRes
                 ticked={ticked.has(c.id)}
                 onTick={(on) => setTicked((s) => { const n = new Set(s); if (on) n.add(c.id); else n.delete(c.id); return n })}
                 onRequestDocs={() => openRequestDocuments(loan.id, c.id)}
+                onRequestInfo={loan.stage === 'closed' ? undefined : () => setAsking(c)}
                 busy={update.isPending}
                 onChange={(changes) => change(c, changes)}
                 onRemove={async () => (await confirmAction('Remove this condition? Documents asked for under it stay on the file.', { confirmLabel: 'Remove', destructive: true })) && remove.mutate(c.id, { onError: (e) => toast.error(e.message) })}
@@ -199,12 +209,13 @@ export function ConditionsTab({ loan, step }: { loan: LoanProfile; step: StepRes
       <UploadLinks loanId={loan.id} requests={asked} whoName={whoName} />
 
       {pasting && <PasteDialog onClose={() => setPasting(false)} onAdd={(items) => add.mutate({ items, after: lastPosition }, { onSuccess: () => (toast.success(`Added ${items.length} condition${items.length === 1 ? '' : 's'}`), setPasting(false)), onError: (e) => toast.error(e.message) })} busy={add.isPending} />}
+      {asking && <RequestInfoDialog loan={loan} condition={asking === 'new' ? null : asking} requests={asking === 'new' ? [] : requestsUnder(asking, asked)} contactId={asking === 'new' ? null : (asking.contactId ?? null)} onClose={() => setAsking(null)} />}
       {picking && <CatalogDialog loan={loan} conditions={list} lastPosition={lastPosition} onClose={() => setPicking(false)} />}
     </Card>
   )
 }
 
-function ConditionRow({ n, c, flag, busy, ticked, onTick, onChange, onRemove, onRequestDocs, children }: { n: number; c: Condition; flag: Flagged | undefined; busy: boolean; ticked: boolean; onTick: (on: boolean) => void; onChange: (changes: ConditionChanges) => void; onRemove: () => void; onRequestDocs: () => void; children: ReactNode }) {
+function ConditionRow({ n, c, flag, busy, ticked, onTick, onChange, onRemove, onRequestDocs, onRequestInfo, children }: { n: number; c: Condition; flag: Flagged | undefined; busy: boolean; ticked: boolean; onTick: (on: boolean) => void; onChange: (changes: ConditionChanges) => void; onRemove: () => void; onRequestDocs: () => void; onRequestInfo?: () => void; children: ReactNode }) {
   const open = isOpen(c)
   return (
     <li className="grid gap-2 py-3 md:grid-cols-[2.75rem_minmax(0,1fr)_auto]">
@@ -252,11 +263,17 @@ function ConditionRow({ n, c, flag, busy, ticked, onTick, onChange, onRemove, on
         <FlaggedNote flag={flag} />
         {children}
       </div>
-      <div className="flex items-start gap-1 justify-self-end">
+      <div className="flex flex-wrap items-start justify-end gap-1 justify-self-end">
         {open && (
           <Button size="xs" variant="outline" onClick={onRequestDocs} title="Ask the borrower for documents for this condition">
             <FileUpIcon />
             Request docs
+          </Button>
+        )}
+        {open && onRequestInfo && (
+          <Button size="xs" variant="outline" onClick={onRequestInfo} title="Ask the borrower to type answers for this condition">
+            <MessageCircleQuestionIcon />
+            Request info
           </Button>
         )}
         <Button size="icon-sm" variant="ghost" aria-label={`Remove condition ${n}`} className="text-muted-foreground hover:text-destructive" onClick={onRemove}>

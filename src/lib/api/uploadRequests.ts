@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '@/lib/auth/context'
 import { planRequest, newToken, remindersDue, sha256Hex, uploadMessages, uploadUrl, type CatalogCategory, type CatalogItem, type PickedItem, type RequestPlan } from '@/lib/documents/uploadRequests'
 import { isConditionItem } from '../../../supabase/functions/myhome/items'
+import { isInfoItem } from '../../../supabase/functions/document-upload/info'
 import type { ItemStatus } from '../../../supabase/functions/document-upload/rules'
 import { db, keys, unwrap } from './client'
 import type { DocumentKind } from './documents'
@@ -153,7 +154,7 @@ export async function sendDocumentRequest(v: SendRequestInput): Promise<{ url: s
   )[0]
   if (!link) throw new Error('The link could not be made.')
   // An item asked again keeps its condition unless one is picked; a new item with none gets one from the database (conditions only).
-  const common = (i: PickedItem & { ruleKey: string }) => ({ instructions: i.instructions.trim() || null, catalog_key: i.key && isConditionItem(i.key) ? null : i.key, ...(i.conditionId ? { condition_id: i.conditionId } : {}), link_id: link.id, due_on: v.dueOn })
+  const common = (i: PickedItem & { ruleKey: string }) => ({ instructions: i.instructions.trim() || null, catalog_key: i.key && (isConditionItem(i.key) || isInfoItem(i.key)) ? null : i.key, ...(i.conditionId ? { condition_id: i.conditionId } : {}), link_id: link.id, due_on: v.dueOn })
   if (plan.add.length) {
     unwrap(
       await db()
@@ -177,7 +178,7 @@ export async function sendDocumentRequest(v: SendRequestInput): Promise<{ url: s
   if (asked.length) unwrap(await db().from('loan_conditions').update({ status: 'requested' }).in('id', asked).eq('status', 'outstanding').select('id'))
 
   const url = uploadUrl(window.location.origin, token)
-  const items = [...plan.add, ...plan.reuse.map((r) => r.item)].map((i) => ({ label: i.label.trim(), instructions: i.instructions.trim() }))
+  const items = [...plan.add, ...plan.reuse.map((r) => r.item)].map((i) => ({ label: i.label.trim(), instructions: i.instructions.trim(), info: isInfoItem(i.ruleKey) }))
   const m = uploadMessages({ firstName: v.borrower.firstName, loName: v.loName, url, items, dueOn: v.dueOn })
   const drafts = [
     ...(v.text && v.borrower.phone && !v.borrower.smsOptedOutAt ? [{ channel: 'text', subject: null, body: m.text }] : []),
@@ -331,7 +332,7 @@ export async function makeUploadReminderDrafts(today: string): Promise<number> {
     if (!p) return []
     const waiting = items.filter((i) => i.link_id === l.id && (i.status === 'requested' || i.status === 'rejected')).map((i) => i.label)
     const sent = new Date(l.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
-    const text = `Hi ${p.first_name}, a quick reminder: I still need ${waiting.length === 1 ? waiting[0].toLowerCase() : `${waiting.length} documents`}. You can upload them with the link I sent on ${sent}. Photos or PDFs are fine. Thanks!`
+    const text = `Hi ${p.first_name}, a quick reminder: I still need ${waiting.length === 1 ? waiting[0].toLowerCase() : `${waiting.length} things`}. You can send ${waiting.length === 1 ? 'it' : 'them'} with the link I sent on ${sent}. Photos or PDFs are fine. Thanks!`
     const channel = p.phone && !p.sms_opted_out_at ? 'text' : p.email && !p.email_opted_out_at ? 'email' : null
     if (!channel) return []
     return [

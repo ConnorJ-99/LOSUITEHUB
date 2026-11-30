@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '@/lib/auth/context'
 import { DEFAULT_DOCUMENT_RULES, type DocRule, type DocumentCondition } from '@/lib/prequal/nextStep'
 import { NO_RULE_FILTERS, type RuleFilters } from '@/lib/conditions/ruleFilters'
+import { newInfoKey, type InfoAnswers, type InfoQuestion } from '../../../supabase/functions/document-upload/info'
 import type { DocumentKind } from './documents'
 import { db, keys, unwrap } from './client'
 
@@ -181,6 +182,11 @@ export interface DocumentRequest {
   linkId?: string | null
   dueOn?: string | null
   rejectReason?: string | null
+  /** 'info' = the borrower types answers (info requests). */
+  ask?: 'upload' | 'info'
+  questions?: InfoQuestion[] | null
+  answers?: InfoAnswers | null
+  answeredAt?: string | null
 }
 
 interface RequestRow {
@@ -199,6 +205,10 @@ interface RequestRow {
   link_id?: string | null
   due_on?: string | null
   reject_reason?: string | null
+  ask?: 'upload' | 'info'
+  questions?: InfoQuestion[] | null
+  answers?: InfoAnswers | null
+  answered_at?: string | null
 }
 
 export function useDocumentRequests(loanId: string) {
@@ -223,6 +233,10 @@ export function useDocumentRequests(loanId: string) {
           linkId: r.link_id ?? null,
           dueOn: r.due_on ?? null,
           rejectReason: r.reject_reason ?? null,
+          ask: r.ask ?? 'upload',
+          questions: r.questions ?? null,
+          answers: r.answers ?? null,
+          answeredAt: r.answered_at ?? null,
         }),
       ),
   })
@@ -295,5 +309,37 @@ export function useDeleteDocumentRequest(loanId: string) {
     },
     // Only the request list changes; the condition stays.
     onSettled: () => queryClient.invalidateQueries({ queryKey: keys.documentRequests(loanId) }),
+  })
+}
+
+export interface NewInfoRequest {
+  /** Null = every borrower on the file; one answer completes it. */
+  contactId: string | null
+  /** The condition it goes under; null = the database makes one with these words. */
+  conditionId: string | null
+  label: string
+  instructions: string
+  dueOn: string | null
+  questions: InfoQuestion[]
+}
+
+/** Asks a borrower to type answers (info requests). It shows in MyHome; nothing is sent. */
+export function useAskForInfo(loanId: string, organizationId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (v: NewInfoRequest) => {
+      const r = await db()
+        .from('document_requests')
+        .insert({ organization_id: organizationId, loan_id: loanId, contact_id: v.contactId, rule_key: newInfoKey(), label: v.label.trim(), instructions: v.instructions.trim() || null, due_on: v.dueOn, condition_id: v.conditionId, kind: 'other', ask: 'info', questions: v.questions })
+        .select('id')
+      if (r.error && /'ask'|'questions'|ask_check/.test(r.error.message)) throw new Error(/ask_check/.test(r.error.message) ? "One of these questions can't be asked: no Social Security, card, routing or full account numbers, or passwords." : 'Run the info requests script (20270312000000) in Supabase first.')
+      unwrap(r)
+      // Asked now: the condition moves from Outstanding to Requested (never backwards).
+      if (v.conditionId) unwrap(await db().from('loan_conditions').update({ status: 'requested' }).eq('id', v.conditionId).eq('status', 'outstanding').select('id'))
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: keys.documentRequests(loanId) })
+      queryClient.invalidateQueries({ queryKey: keys.conditions(loanId) })
+    },
   })
 }

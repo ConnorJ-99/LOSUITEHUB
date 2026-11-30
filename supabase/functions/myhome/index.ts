@@ -72,6 +72,7 @@ import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2.1
 import { myHomeItems, type MyHomeItem } from './items.ts'
 import { ASK_KINDS, ASSET_CATEGORIES, BUDGET_SCHEDULE_VALUES, START_GOALS, CODE_LENGTH, GOAL_UPDATE_KINDS, INVITE_TOKEN, LINK_GONE, LOCKED, NOT_OPEN, NOT_SIGNED_IN, NOT_YOURS, NO_MATCH, STAFF_EMAIL, TURNED_OFF, areaForCounty, cleanCode, countyName, emailLooksValid, fileLabel, isLocked, loanLine, normEmail, orderFiles, pickAccount, sameCode, viewFor, zillowUrl, type AccountMatch, type AccountStatus, type AskKind, type AssetCategory, type BudgetSchedule, type StartGoal, type MyHomeAssets, type MyHomeBudget, type GoalUpdateKind, type MyHomeClosed, type MyHomeFile, type MyHomeGoal, type MyHomeLo, type MyHomeMe, type MyHomeNurture, type MyHomeView } from './rules.ts'
 import { groupByHome, homeRequestProblem, portalStep, stepMessage, type HomeRequestInput, type PortalDoc, type PortalMilestone, type PortalStage, type PortalView, type RequestStatus } from '../document-upload/portal.ts'
+import { cleanAnswers, infoFor, type InfoAnswers, type InfoQuestion } from '../document-upload/info.ts'
 import { canUpload, fileProblem, safeFileName, type UploadItem } from '../document-upload/rules.ts'
 import { STEPS, blankAnswers, withPurpose } from '../apply/form.ts'
 import { pricingStale, refiSavings, valueNow, type RefiBenchmarkRow } from './refi.ts'
@@ -321,11 +322,14 @@ interface ItemRow {
   due_on: string | null
   kind: string
   document_id: string | null
+  ask: string
+  questions: InfoQuestion[] | null
+  answers: InfoAnswers | null
 }
 
 /** What's asked of this person on the file: their items, and the whole file's where the condition is switched on (items.ts). */
 async function itemsOf(db: SupabaseClient, account: AccountRow, l: OpenFile): Promise<ItemRow[]> {
-  const r = await db.from('document_requests').select('id, label, instructions, status, reject_reason, due_on, kind, document_id, contact_id, condition_id, rule_key, condition:loan_conditions!document_requests_condition_id_fkey ( show_in_myhome, contact_id, status )').eq('loan_id', l.id).or(`contact_id.eq.${account.contact_id},contact_id.is.null`).neq('status', 'waived').order('requested_at')
+  const r = await db.from('document_requests').select('id, label, instructions, status, reject_reason, due_on, kind, document_id, ask, questions, answers, contact_id, condition_id, rule_key, condition:loan_conditions!document_requests_condition_id_fkey ( show_in_myhome, contact_id, status )').eq('loan_id', l.id).or(`contact_id.eq.${account.contact_id},contact_id.is.null`).neq('status', 'waived').order('requested_at')
   if (r.error) throw new Error(r.error.message)
   return myHomeItems(r.data as unknown as (ItemRow & MyHomeItem)[], account.contact_id)
 }
@@ -367,6 +371,7 @@ async function fileView(db: SupabaseClient, account: AccountRow, l: OpenFile, op
     rejectReason: i.status === 'rejected' ? i.reject_reason : null,
     dueOn: i.due_on,
     files: files.filter((f) => f.document_request_id === i.id).map((f) => ({ name: f.file_name, uploadedAt: f.created_at })),
+    ...infoFor(i, account.contact_id),
   }))
   const [portal, lo] = await Promise.all([portalView(db, account, l), loCard(db, l.organization_id, l.assigned_lo_id)])
   return { items: out, portal, lo }
@@ -422,10 +427,30 @@ async function homeRequest(db: SupabaseClient, account: AccountRow, l: OpenFile,
   return reply(200, { ok: true })
 }
 
+/** The answers to an info request: checked, saved with who answered, and marked received. */
+async function answer(db: SupabaseClient, account: AccountRow, l: OpenFile, body: Record<string, unknown>): Promise<Response> {
+  const item = (await itemsOf(db, account, l)).find((i) => i.id === body.itemId && i.ask === 'info')
+  if (!item) return reply(400, { error: 'Pick one of the items on this page.' })
+  if (!canUpload(item.status)) return reply(409, { error: 'This item is already done. Nothing more is needed.' })
+  const clean = cleanAnswers(item.questions ?? [], body.answers)
+  if (!clean.ok) return reply(400, { error: 'Check the answers marked below.', problems: clean.problems })
+  const person = await db.from('contacts').select('first_name, last_name').eq('id', account.contact_id).single()
+  if (person.error) throw new Error(person.error.message)
+  const p = person.data as { first_name: string; last_name: string | null }
+  const answers: InfoAnswers = { values: clean.values, by: account.contact_id, name: `${p.first_name} ${p.last_name ?? ''}`.trim() }
+  const now = new Date().toISOString()
+  const r = await db.from('document_requests').update({ answers, answered_at: now, status: 'received', received_at: now, reviewed_at: null, reject_reason: null }).eq('id', item.id).in('status', ['requested', 'rejected', 'received']).select('id')
+  if (r.error) throw new Error(r.error.message)
+  if (!r.data?.length) return reply(409, { error: 'This item is already done. Nothing more is needed.' })
+  await event(db, account, 'upload', { item: item.label, answered: true }, l.id)
+  return reply(200, { ok: true })
+}
+
 async function upload(db: SupabaseClient, account: AccountRow, l: OpenFile, body: Record<string, unknown>): Promise<Response> {
   if (typeof body.itemId !== 'string' || !UUID.test(body.itemId)) return reply(400, { error: 'Pick one of the items on this page.' })
   const item = (await itemsOf(db, account, l)).find((i) => i.id === body.itemId)
   if (!item) return reply(400, { error: 'Pick one of the items on this page.' })
+  if (item.ask === 'info') return reply(400, { error: 'This one needs answers, not a file.' })
   if (!canUpload(item.status)) return reply(409, { error: 'This item is already done. Nothing more is needed.' })
   const file = { name: String(body.fileName ?? ''), size: Number(body.size ?? 0), type: String(body.type ?? '') }
   const problem = fileProblem(file)
@@ -662,7 +687,7 @@ async function ask(db: SupabaseClient, account: AccountRow, l: OpenFile, kind: u
   return reply(200, { askedAt: r.data })
 }
 
-const FILE_ACTIONS = ['file', 'pdf', 'home_request', 'upload_url', 'uploaded']
+const FILE_ACTIONS = ['file', 'pdf', 'home_request', 'upload_url', 'uploaded', 'answer']
 const CLOSED_ACTIONS = ['closed', 'closed_pdf', 'ask', 'extra_payment', 'remove_payment', 'start_new']
 const NURTURE_ACTIONS = ['nurture', 'goal_update', 'goal_follow', 'home_add', 'plan_pdf', 'milestone_done']
 const ASSET_ACTIONS = ['assets', 'asset_save', 'asset_remove']
@@ -1038,6 +1063,7 @@ Deno.serve(async (request) => {
       if (body.action === 'file') return reply(200, await fileView(db, account, l, body.opened === true))
       if (body.action === 'pdf') return await pdf(db, account, l, body.documentId)
       if (body.action === 'home_request') return await homeRequest(db, account, l, body.request)
+      if (body.action === 'answer') return await answer(db, account, l, body)
       return await upload(db, account, l, body)
     }
     if (typeof body.action === 'string' && CLOSED_ACTIONS.includes(body.action)) {

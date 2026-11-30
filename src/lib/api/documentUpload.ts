@@ -18,6 +18,8 @@ export interface UploadReply {
     path?: string
     token?: string
     ok?: boolean
+    /** What's wrong with each answer (info requests), by question. */
+    problems?: Record<string, string>
     /** 'portal' = the borrower portal; 'request' = a one-off document request. */
     kind?: 'portal' | 'request'
     portal?: PortalView

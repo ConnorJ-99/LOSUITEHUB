@@ -6,7 +6,7 @@ import { useDeleteRow, useSaveRow, type Address, type ApplicationBorrower } from
 import { joinMonths, splitMonths } from '@/lib/dates'
 import { formatCurrency } from '@/lib/format'
 import { ADDRESS_KIND_OPTIONS, HOUSING_OPTIONS, labelFor, type AddressKind } from '@/lib/urla/options'
-import { AddButton, EditDialog, ListRow, SectionCard } from './parts'
+import { AddButton, EditDialog, ListRow, SectionActions, SectionCard } from './parts'
 import { rowPrefixes } from '@/lib/aifill/badges'
 
 type AddressForm = Omit<Address, 'id' | 'contactId'> & { years: string; months: string }
@@ -86,7 +86,7 @@ function AddressDialog({
 }
 
 /** Current, former (when under 2 years at current) and mailing addresses. */
-export function AddressesSection({ loanId, organizationId, borrower }: { loanId: string; organizationId: string; borrower: ApplicationBorrower }) {
+export function AddressesSection({ loanId, organizationId, borrower, onAsk }: { loanId: string; organizationId: string; borrower: ApplicationBorrower; onAsk?: () => void }) {
   const remove = useDeleteRow(loanId, 'contact_addresses')
   const [editing, setEditing] = useState<{ address: Address | null; kind: AddressKind } | null>(null)
   const current = borrower.addresses.find((a) => a.kind === 'current')
@@ -98,7 +98,7 @@ export function AddressesSection({ loanId, organizationId, borrower }: { loanId:
     <SectionCard
       id="section-1-addresses"
       title="Addresses"
-      action={<AddButton label="Add address" onClick={() => setEditing({ address: null, kind: current ? 'former' : 'current' })} />}
+      action={<SectionActions onAsk={onAsk}><AddButton label="Add address" onClick={() => setEditing({ address: null, kind: current ? 'former' : 'current' })} /></SectionActions>}
     >
       {borrower.addresses.length === 0 ? (
         <p className="text-sm text-muted-foreground">No addresses yet. Add the current address first.</p>

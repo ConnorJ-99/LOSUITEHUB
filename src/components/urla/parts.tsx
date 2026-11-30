@@ -1,6 +1,6 @@
 import type * as React from 'react'
 import { useState } from 'react'
-import { PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react'
+import { MessageCircleQuestionIcon, PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react'
 import { cn } from 'cn'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -213,6 +213,21 @@ export function AddButton({ label, onClick }: { label: string; onClick: () => vo
       <PlusIcon />
       {label}
     </Button>
+  )
+}
+
+/** A section's buttons: its Add, and Request info (ask the borrower to type it). */
+export function SectionActions({ onAsk, children }: { onAsk?: () => void; children: React.ReactNode }) {
+  return (
+    <div className="flex flex-wrap justify-end gap-1.5">
+      {onAsk && (
+        <Button size="sm" variant="ghost" onClick={onAsk} title="Ask the borrower to type this in MyHome">
+          <MessageCircleQuestionIcon />
+          Request info
+        </Button>
+      )}
+      {children}
+    </div>
   )
 }
 

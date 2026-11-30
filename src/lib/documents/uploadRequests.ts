@@ -6,6 +6,7 @@
 
 import type { DocumentKind } from '@/lib/api/documents'
 import { isConditionItem } from '../../../supabase/functions/myhome/items'
+import { isInfoItem } from '../../../supabase/functions/document-upload/info'
 import { stillNeeded, type ItemStatus } from '../../../supabase/functions/document-upload/rules'
 
 export type CatalogCategory = 'income' | 'assets' | 'credit' | 'property' | 'other'
@@ -85,8 +86,10 @@ export function planRequest(existing: ExistingItem[], picked: PickedItem[], cont
     const row =
       existing.find((e) => e.ruleKey === ruleKey && e.contactId === contactId) ??
       // A condition's item for every borrower goes out on this link, unless another borrower's link has it.
-      existing.find((e) => e.ruleKey === ruleKey && e.contactId === null && isConditionItem(ruleKey) && (!e.linkContactId || e.linkContactId === contactId))
-    if (!row) plan.add.push({ ...p, ruleKey })
+      existing.find((e) => e.ruleKey === ruleKey && e.contactId === null && (isConditionItem(ruleKey) || isInfoItem(ruleKey)) && (!e.linkContactId || e.linkContactId === contactId))
+    // Its questions are on the row, so it only goes to the person it was asked of.
+    if (!row && isInfoItem(ruleKey)) plan.skip.push({ label: p.label, why: 'it was asked of someone else' })
+    else if (!row) plan.add.push({ ...p, ruleKey })
     else if (row.status === 'received' || row.status === 'reviewed') plan.skip.push({ label: p.label, why: row.status === 'reviewed' ? 'already accepted' : 'already received, waiting for your review' })
     else plan.reuse.push({ id: row.id, item: { ...p, ruleKey } })
   }
@@ -111,21 +114,24 @@ const shortDate = (iso: string) => {
 }
 
 /** The draft text and email with the link. Links in texts are allowed for upload links (Connor, 2026-11-11). */
-export function uploadMessages(v: { firstName: string; loName: string; url: string; items: { label: string; instructions: string }[]; dueOn: string | null; reminder?: boolean }) {
+export function uploadMessages(v: { firstName: string; loName: string; url: string; items: { label: string; instructions: string; info?: boolean }[]; dueOn: string | null; reminder?: boolean }) {
   const me = v.loName.split(/\s+/)[0] || v.loName
   const due = v.dueOn ? ` by ${shortDate(v.dueOn)}` : ''
-  const lead = v.reminder ? `Hi ${v.firstName}, a quick reminder: I still need a few documents${due}.` : `Hi ${v.firstName}, here's a secure link to upload the documents I need${due}.`
-  const text = `${lead} ${v.url} You'll confirm your email to open it. Photos or PDFs are fine. - ${me}`
-  const subject = v.reminder ? 'Reminder: documents for your loan' : 'Documents for your loan'
+  const asks = v.items.some((i) => i.info)
+  const onlyAsks = asks && v.items.every((i) => i.info)
+  const things = onlyAsks ? 'answer a few questions I need' : asks ? 'send the documents and answers I need' : 'upload the documents I need'
+  const lead = v.reminder ? `Hi ${v.firstName}, a quick reminder: I still need a few documents${due}.` : `Hi ${v.firstName}, here's a secure link to ${things}${due}.`
+  const text = `${lead} ${v.url} You'll confirm your email to open it.${onlyAsks ? '' : ' Photos or PDFs are fine.'} - ${me}`
+  const subject = v.reminder ? 'Reminder: documents for your loan' : onlyAsks ? 'A few questions for your loan' : 'Documents for your loan'
   const email = [
     `Hi ${v.firstName},`,
     '',
-    v.reminder ? `A quick reminder: I still need the documents below${due}.` : `Here's a secure link to upload the documents I need${due}:`,
+    v.reminder ? `A quick reminder: I still need the documents below${due}.` : `Here's a secure link to ${things}${due}:`,
     v.url,
     '',
     ...v.items.map((i) => `• ${i.label}${i.instructions ? `: ${i.instructions}` : ''}`),
     '',
-    "You'll confirm your email to open the page. Photos from your phone or PDFs are fine, up to 10 MB each.",
+    `You'll confirm your email to open the page.${onlyAsks ? '' : ' Photos from your phone or PDFs are fine, up to 10 MB each.'}`,
     '',
     'Thanks,',
     v.loName,
