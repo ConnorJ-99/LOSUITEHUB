@@ -13,6 +13,7 @@ import { Input, TextArea } from '@/components/shared'
 import { useSavePdf } from '@/components/pdf/useSavePdf'
 import { OCCUPANCY_OPTIONS, MORTGAGE_TYPE_OPTIONS, REO_DISPOSITION_OPTIONS } from '@/components/profile/options'
 import { draftAssessment, useAssessment, useSaveAssessment, type Assessment, type AssessmentField } from '@/lib/api/assessment'
+import { useFileRole } from '@/lib/api/fileRole'
 import { useLoanDocuments } from '@/lib/api/documents'
 import { useWorksheets } from '@/lib/api/income'
 import { useLoanFile } from '@/lib/api/loanfile'
@@ -128,10 +129,12 @@ function SummaryForm({ loan, facts, saved, onClose }: { loan: LoanProfile; facts
   )
   const [aiFields, setAiFields] = useState<AssessmentField[]>(saved?.aiFields ?? [])
   const [drafting, setDrafting] = useState(false)
+  const [reviewed, setReviewed] = useState(false)
   const [busy, setBusy] = useState(false)
   const pdf = useSavePdf(loan)
   const save = useSaveAssessment(loan.id, loan.organizationId)
   const notes = useNotes(loan.borrower?.id)
+  const role = useFileRole(loan.id)
   const set = (k: keyof SummaryText) => (v: string) => setText((t) => ({ ...t, [k]: v }))
   const emptyKept = KEPT.filter(([k]) => !text[k].trim())
 
@@ -140,17 +143,12 @@ function SummaryForm({ loan, facts, saved, onClose }: { loan: LoanProfile; facts
     try {
       const recentNotes = (notes.data ?? []).filter((n) => n.loanId === loan.id).slice(0, 8).map((n) => n.body.slice(0, 600))
       const r = await draftAssessment(loan.id, { ...facts, recentNotes })
-      const filled: AssessmentField[] = []
-      setText((t) => {
-        const next = { ...t }
-        for (const [k, f] of KEPT)
-          if (!t[k].trim() && r.draft[f]?.trim()) {
-            next[k] = r.draft[f].trim()
-            filled.push(f)
-          }
-        return next
-      })
+      // The boxes the draft can fill, worked out before the state changes; one typed in meanwhile keeps its words.
+      const fills = KEPT.filter(([k, f]) => !text[k].trim() && r.draft[f]?.trim())
+      const filled = fills.map(([, f]) => f)
+      setText((t) => ({ ...t, ...Object.fromEntries(fills.filter(([k]) => !t[k].trim()).map(([k, f]) => [k, r.draft[f].trim()])) }))
       setAiFields((a) => [...new Set([...a, ...filled])])
+      setReviewed(false)
       toast.success(filled.length ? 'AI filled the empty boxes. Read them before downloading.' : 'Nothing was empty; nothing was replaced.')
     } catch (e) {
       toast.error((e as Error).message)
@@ -159,14 +157,20 @@ function SummaryForm({ loan, facts, saved, onClose }: { loan: LoanProfile; facts
     }
   }
 
+  // AI wording goes on the PDF only after the file's LO or an admin says they read it (Connor's spec).
+  const unreviewed = KEPT.filter(([k, f]) => aiFields.includes(f) && text[k].trim())
+  const canReview = role.role === 'lo' || role.role === 'admin'
   const download = async () => {
+    if (unreviewed.length && !canReview) return toast.error("The file's loan officer or an admin needs to review the AI wording first.")
+    if (unreviewed.length && !reviewed) return toast.error('Read the AI wording and tick the box first.')
     setBusy(true)
     try {
       // Keep the strategy, strengths, review and next steps on the file for next time (when the assessment script has run).
       if (saved) {
         const next = { ...saved.text }
+        const marksLeft = aiFields.filter((f) => !KEPT.some(([, g]) => g === f))
         for (const [k, f] of KEPT) next[f] = text[k]
-        if (KEPT.some(([, f]) => next[f].trim() !== saved.text[f].trim())) save.mutate({ text: next, aiFields })
+        if (KEPT.some(([, f]) => next[f].trim() !== saved.text[f].trim()) || marksLeft.length !== saved.aiFields.length) await save.mutateAsync({ text: next, aiFields: marksLeft })
       }
       const view = borrowerSummaryView(facts, text, todayIso())
       const made = await pdf.preview((lib, brand) => lib.borrowerSummaryPdf(view, brand))
@@ -222,6 +226,18 @@ function SummaryForm({ loan, facts, saved, onClose }: { loan: LoanProfile; facts
       <TextArea label={`Strengths${ai('strengths')}`} value={text.strengths} onChange={set('strengths')} rows={2} />
       <TextArea label={`Review${ai('concerns')}`} value={text.review} onChange={set('review')} rows={3} hint="What still needs confirming." />
       <TextArea label={`Next steps${ai('next_steps')}`} value={text.nextSteps} onChange={set('nextSteps')} rows={4} hint="One per line; numbered on the PDF." />
+      {unreviewed.length > 0 && (
+        <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+          {canReview ? (
+            <label className="flex items-start gap-2">
+              <input type="checkbox" className="mt-1" checked={reviewed} onChange={(e) => setReviewed(e.target.checked)} />
+              <span>I've read the {unreviewed.length} AI-drafted {unreviewed.length === 1 ? 'box' : 'boxes'}. Needed before downloading.</span>
+            </label>
+          ) : (
+            "The file's loan officer or an admin needs to review the AI wording before this can be downloaded."
+          )}
+        </div>
+      )}
     </EditDialog>
   )
 }
