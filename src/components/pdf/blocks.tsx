@@ -36,6 +36,11 @@ export function pdfStyles(scale: number) {
     cell: { width: '33.333%', paddingVertical: z(3.5), paddingHorizontal: z(8), borderColor: COLORS.line },
     cellLabel: { fontSize: z(7), color: COLORS.muted, textTransform: 'uppercase', letterSpacing: 0.4 },
     cellValue: { fontFamily: 'Helvetica-Bold' },
+    /** Compact fact grid: label and value on one line, slimmer cells. */
+    gridCompact: { flexDirection: 'row', flexWrap: 'wrap', borderWidth: 1, borderColor: COLORS.line, borderRadius: 4, marginBottom: z(9) },
+    cellCompact: { width: '33.333%', flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: z(2.5), paddingHorizontal: z(6), borderColor: COLORS.line },
+    cellLabelCompact: { fontSize: z(7.4), color: COLORS.muted, paddingRight: z(5), flexShrink: 0 },
+    cellValueCompact: { flex: 1, fontSize: z(7.8), fontFamily: 'Helvetica-Bold', textAlign: 'right' },
     columns: { flexDirection: 'row', gap: z(14) },
     column: { flex: 1 },
     row: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: z(1), fontSize: z(8.3) },
@@ -79,11 +84,11 @@ export function Letterhead({ brand, s }: { brand: DocBrand; s: PdfStyles }) {
   )
 }
 
-export function TitleRow({ eyebrow, title, meta, s }: { eyebrow: string; title: string; meta: string[]; s: PdfStyles }) {
+export function TitleRow({ eyebrow, title, meta, s }: { eyebrow?: string; title: string; meta: string[]; s: PdfStyles }) {
   return (
     <View style={s.titleRow}>
       <View>
-        <Text style={s.eyebrow}>{eyebrow}</Text>
+        {eyebrow ? <Text style={s.eyebrow}>{eyebrow}</Text> : null}
         <Text style={s.h1}>{title}</Text>
       </View>
       <View style={s.meta}>
@@ -95,15 +100,15 @@ export function TitleRow({ eyebrow, title, meta, s }: { eyebrow: string; title: 
   )
 }
 
-/** Labeled facts, three to a row. */
-export function FactGrid({ facts, s }: { facts: { label: string; value: string }[]; s: PdfStyles }) {
+/** Labeled facts, three to a row. `compact` puts label and value on one line for a slimmer grid. */
+export function FactGrid({ facts, compact = false, s }: { facts: { label: string; value: string }[]; compact?: boolean; s: PdfStyles }) {
   const rows = Math.ceil(facts.length / 3)
   return (
-    <View style={s.grid}>
+    <View style={compact ? s.gridCompact : s.grid}>
       {facts.map((f, i) => (
-        <View key={f.label} style={[s.cell, { borderRightWidth: i % 3 === 2 ? 0 : 1, borderBottomWidth: Math.floor(i / 3) === rows - 1 ? 0 : 1 }]}>
-          <Text style={s.cellLabel}>{f.label}</Text>
-          <Text style={s.cellValue}>{f.value}</Text>
+        <View key={f.label} style={[compact ? s.cellCompact : s.cell, { borderRightWidth: i % 3 === 2 ? 0 : 1, borderBottomWidth: Math.floor(i / 3) === rows - 1 ? 0 : 1 }]}>
+          <Text style={compact ? s.cellLabelCompact : s.cellLabel}>{f.label}</Text>
+          <Text style={compact ? s.cellValueCompact : s.cellValue}>{f.value}</Text>
         </View>
       ))}
     </View>

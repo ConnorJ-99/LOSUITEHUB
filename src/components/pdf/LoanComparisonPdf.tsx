@@ -15,9 +15,9 @@ export function LoanComparisonPdf({ comparison: c, brand, scale = 1 }: { compari
     <Document title={`Loan options ${c.number}`} author={brand.company.legalName} creator="MPS HQ">
       <Page size="LETTER" style={s.page}>
         <Letterhead brand={brand} s={s} />
-        <TitleRow eyebrow="Estimate only · not a Loan Estimate" title="Your Loan Options" meta={[`Comparison #${c.number}`, `Prepared ${c.preparedAt}`, ...(c.borrowers ? [`For ${c.borrowers}`] : [])]} s={s} />
+        <TitleRow title="Your Loan Options" meta={[`Comparison #${c.number}`, `Prepared ${c.preparedAt}`, ...(c.borrowers ? [`For ${c.borrowers}`] : [])]} s={s} />
         <Text style={s.callout}>{OFFICIAL_LE_CALLOUT}</Text>
-        <FactGrid facts={c.facts} s={s} />
+        <FactGrid facts={c.facts} compact s={s} />
 
         <View style={{ borderWidth: 1, borderColor: COLORS.line, borderRadius: 5 }} wrap={false}>
           <View style={{ flexDirection: 'row', backgroundColor: COLORS.tint, paddingVertical: z(6), paddingHorizontal: z(8) }}>

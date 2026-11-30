@@ -18,9 +18,9 @@ export function FeeWorksheetPdf({ worksheet: w, brand, scale = 1 }: { worksheet:
     <Document title={`Fee Worksheet ${w.number}`} author={brand.company.legalName} creator="MPS HQ">
       <Page size="LETTER" style={s.page}>
         <Letterhead brand={brand} s={s} />
-        <TitleRow eyebrow="Estimate only · not a Loan Estimate" title="Fee Worksheet" meta={[`Worksheet #${w.number}`, `Prepared ${w.preparedAt}`, ...(w.borrowers ? [`For ${w.borrowers}`] : [])]} s={s} />
+        <TitleRow title="Fee Worksheet" meta={[`Worksheet #${w.number}`, `Prepared ${w.preparedAt}`, ...(w.borrowers ? [`For ${w.borrowers}`] : [])]} s={s} />
         <Text style={s.callout}>{OFFICIAL_LE_CALLOUT}</Text>
-        <FactGrid facts={w.facts} s={s} />
+        <FactGrid facts={w.facts} compact s={s} />
 
         <View style={s.columns}>
           <View style={s.column}>
