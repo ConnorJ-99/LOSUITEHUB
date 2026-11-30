@@ -53,7 +53,7 @@ export function useEstimatePdf(loan: LoanProfile, data: EstimateData) {
     return await pdf.save({
       render: (lib, brand) => lib.feeWorksheetPdf(worksheet, brand),
       tooLong: 'Combine or remove some fee lines.',
-      fileName: worksheetFileName('Loan Estimate', joinNames(borrowerNames), preparedAt),
+      fileName: worksheetFileName('Fee Worksheet', joinNames(borrowerNames), preparedAt),
       kind: 'fee_worksheet',
       propertyId: draft.propertyId,
       pricingScenarioId: estimate.id,
