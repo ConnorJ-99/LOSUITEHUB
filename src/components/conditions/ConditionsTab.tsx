@@ -121,35 +121,33 @@ export function ConditionsTab({ loan, step }: { loan: LoanProfile; step: StepRes
     <Card
       title="Conditions"
       description={list.length ? `${counts.cleared} of ${counts.total} cleared${onBorrower ? ` · ${onBorrower} still on the borrower` : ''}` : 'What this file needs: who each is on, where it stands, and the documents that came in.'}
-      action={
-        <div className="flex flex-wrap gap-1.5">
-          <Button size="sm" disabled={chosen.length === 0} onClick={sendLink} title={chosen.length ? 'Make an upload link for the ticked conditions' : 'Tick the conditions to ask the borrower for'}>
-            <SendIcon />
-            Send upload link{chosen.length ? ` (${chosen.length})` : ''}
-          </Button>
-          <Button size="sm" variant="outline" onClick={() => setPicking(true)}>
-            <ListPlusIcon />
-            Add conditions
-          </Button>
-          <Button size="sm" variant="outline" onClick={() => setPasting(true)}>
-            <ClipboardPasteIcon />
-            Paste conditions
-          </Button>
-          {loan.stage !== 'closed' && (
-            <Button size="sm" variant="outline" onClick={() => setAsking('new')} title="Ask the borrower to type answers instead of uploading">
-              <MessageCircleQuestionIcon />
-              Request info
-            </Button>
-          )}
-          {loan.stage !== 'closed' && (
-            <Button size="sm" variant="outline" onClick={() => setSigning('new')} title="Type a letter or pick a PDF for people to sign">
-              <PenLineIcon />
-              Send for signature
-            </Button>
-          )}
-        </div>
-      }
     >
+      <div className="mb-3 flex flex-wrap gap-1.5">
+        <Button size="sm" disabled={chosen.length === 0} onClick={sendLink} title={chosen.length ? 'Make an upload link for the ticked conditions' : 'Tick the conditions to ask the borrower for'}>
+          <SendIcon />
+          Send upload link{chosen.length ? ` (${chosen.length})` : ''}
+        </Button>
+        <Button size="sm" variant="outline" onClick={() => setPicking(true)}>
+          <ListPlusIcon />
+          Add conditions
+        </Button>
+        <Button size="sm" variant="outline" onClick={() => setPasting(true)}>
+          <ClipboardPasteIcon />
+          Paste conditions
+        </Button>
+        {loan.stage !== 'closed' && (
+          <Button size="sm" variant="outline" onClick={() => setAsking('new')} title="Ask the borrower to type answers instead of uploading">
+            <MessageCircleQuestionIcon />
+            Request info
+          </Button>
+        )}
+        {loan.stage !== 'closed' && (
+          <Button size="sm" variant="outline" onClick={() => setSigning('new')} title="Type a letter or pick a PDF for people to sign">
+            <PenLineIcon />
+            Send for signature
+          </Button>
+        )}
+      </div>
       {suggested && loan.stage !== 'closed' && <SuggestedConditions loan={loan} suggestions={suggested.suggestions} lastPosition={lastPosition} />}
       {conditions.isLoading ? (
         <p className="text-sm text-muted-foreground">Loading…</p>

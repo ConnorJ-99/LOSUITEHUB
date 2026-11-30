@@ -836,7 +836,7 @@ function Home({ me, preview, onSignOut, onReload }: { me: MyHomeMe; preview?: bo
           </>
         )}
         {/* My assets are the person's, on every file (a Nurture file shows them with its goals). */}
-        {file && file.view !== 'nurture' && <MyAssetsSection key={file.loanId} />}
+        {file && file.view !== 'nurture' && <MyAssetsSection key={`assets-${file.loanId}`} />}
         {file && file.view !== 'nurture' && <MyBudget key={`budget-${file.loanId}`} />}
       </main>
       <Footer />
