@@ -168,7 +168,7 @@ describe('loan comparison contents', () => {
     const c = build()
     const row = (label: string) => c.rows.find((r) => r.label === label)!.values
     expect(row('Interest rate')).toEqual(['7.3%', '7.5%', '7.875%'])
-    expect(row('Points or credit')).toEqual(['1.000 pts', 'None', 'None'])
+    expect(row('Points')).toEqual(['1.000 pts', 'None', 'None'])
     expect(row('Estimated cash to close')).toEqual(['$50,000', '$40,000', '$30,000'])
     expect(row('Estimated monthly payment')).toEqual(['$3,606.50', '$3,660.35', '$3,763.59'])
     expect(row('Cost over 5 years')).toEqual(['$213,390', '$206,621', '$202,816'])

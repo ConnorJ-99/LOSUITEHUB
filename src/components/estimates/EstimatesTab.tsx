@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Card, EmptyState, Input } from '@/components/shared'
 import { updateEstimate } from '@/lib/api/estimates'
+import { fetchEstimateComp, useSaveEstimateComp } from '@/lib/api/estimateComp'
 import type { LoanProfile } from '@/lib/api/types'
 import { nowIso } from '@/lib/dates'
 import { ESTIMATE_DEFAULTS, estimateName, estimateStatus, type Estimate } from '@/lib/estimates/estimate'
@@ -34,6 +35,7 @@ type View = 'estimate' | 'list' | 'build' | 'compare' | 'match'
 /** Scenarios & Estimate: every estimate on the file, one open at a time, and the one Selected for the file. */
 export function EstimatesTab({ loan }: { loan: LoanProfile }) {
   const data = useEstimateData(loan)
+  const saveComp = useSaveEstimateComp(loan.id, loan.organizationId)
   const selectEstimate = useSelectEstimate(loan, data)
   const pdf = useEstimatePdf(loan, data)
   const [params, setParams] = useSearchParams()
@@ -91,6 +93,9 @@ export function EstimatesTab({ loan }: { loan: LoanProfile }) {
   const duplicate = (e: Estimate) =>
     run(async () => {
       const created = await data.create({ ...draftOf(e), name: estimateName(`${e.name} copy`, all.map((x) => x.name)), archivedAt: null, fromLoanId: null }, data.feesOf(e.id))
+      // Your comp goes with the copy (nothing comes back for anyone but the LO and Admin).
+      const comp = (await fetchEstimateComp(loan.id))?.get(e.id)
+      if (comp) await saveComp(created.id, comp)
       openEstimate(created.id)
     }, `Duplicated "${e.name}"`)
   const archive = (e: Estimate) => {

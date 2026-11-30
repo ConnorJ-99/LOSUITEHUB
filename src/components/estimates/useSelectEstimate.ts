@@ -5,7 +5,7 @@ import { saveProperty, type PropertyInput } from '@/lib/api/properties'
 import type { LoanProfile, Property } from '@/lib/api/types'
 import { nowIso } from '@/lib/dates'
 import { round } from '@/lib/calc'
-import { MORTGAGE_TYPE_FOR_FAMILY, computeEstimate, estimateLender, estimateProgramName, pricingDraft, selectedNote, type Estimate } from '@/lib/estimates/estimate'
+import { MORTGAGE_TYPE_FOR_FAMILY, computeEstimate, estimateLender, estimateProgramName, selectedNote, type Estimate } from '@/lib/estimates/estimate'
 import { loanChangesFrom } from '@/lib/pricing/scenario'
 import type { FeeOverride, FeeTemplate } from '@/lib/calc'
 import type { LoanFacts } from '@/lib/estimates/estimate'
@@ -36,7 +36,7 @@ export async function selectEstimate(loan: LoanProfile, data: SelectData, e: Est
   const draft = draftOf(e)
   const facts = e.loanSnapshot?.facts ?? data.factsFor(e.propertyId)
   const r = computeEstimate(draft, data.feesOf(e.id), data.templates, facts)
-  const at = { ...pricingDraft(draft), id: e.id }
+  const at = { ...draft, id: e.id }
   const points = r.priced.lines.find((l) => l.key === 'points')?.atClosing ?? 0
   const prepaids = round(r.priced.totals.F + r.priced.totals.G)
   const c = loanChangesFrom(at, loan.purpose, r.saved.closingCosts, prepaids)

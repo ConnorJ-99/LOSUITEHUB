@@ -8,11 +8,14 @@ import { MORTGAGE_TYPE_OPTIONS, TERM_OPTIONS } from '@/components/profile/option
 import { ReviewFees } from '@/components/pricing/ReviewFees'
 import { SendSavedPdf } from '@/components/messages/SendDocumentDialog'
 import { newProgramOption } from '@/lib/api/estimates'
+import { useEstimateComp, useSaveEstimateComp } from '@/lib/api/estimateComp'
+import { useFileRole } from '@/lib/api/fileRole'
 import { lenderClause, useLenders } from '@/lib/api/lenders'
 import { mortgageeClause } from '@/lib/loans/mortgagee'
 import { useSaveRow } from '@/lib/api/urla'
 import type { LoanProfile } from '@/lib/api/types'
 import { pct, pointsAmount, prepaidInterestDays, round, type Factor, type FeeOverride } from '@/lib/calc'
+import { NO_COMP, netPoints, pointsAfterComp, rateCost, type EstimateComp } from '@/lib/calc/estimateComp'
 import { formatIsoDate, nowIso } from '@/lib/dates'
 import { joinNames } from '@/lib/documents/feeWorksheet'
 import {
@@ -32,6 +35,7 @@ import {
 import { formatCurrency, formatPercent } from '@/lib/format'
 import { purposeLabel } from '@/lib/pipeline/stages'
 import { useEstimatePdf } from './useEstimatePdf'
+import { CompFields } from './CompFields'
 import { DpaFields } from './DpaFields'
 import { draftOf, type EstimateData } from './useEstimateData'
 
@@ -63,9 +67,25 @@ export function EstimateEditor({ loan, estimate, data, selected, onSelect, onCom
   const [picked, setPicked] = useState<{ lenderId: string | null; programId: string | null; oldAuto: string } | null>(null)
   const pdf = useEstimatePdf(loan, data)
   const isPurchase = loan.purpose === 'purchase'
+  // The LO's comp (the file's LO and the Admin login only). The estimate keeps just the points the borrower sees.
+  const role = useFileRole(loan.id)
+  const canComp = role.role === 'lo' || role.role === 'admin'
+  const comps = useEstimateComp(loan.id, canComp)
+  const saveComp = useSaveEstimateComp(loan.id, loan.organizationId)
+  const [compEdit, setCompEdit] = useState<EstimateComp | null>(null)
+  const savedComp = comps.data?.get(estimate.id) ?? NO_COMP
+  const comp = compEdit ?? savedComp
+  const compDirty = comp.paidBy !== savedComp.paidBy || comp.pct !== savedComp.pct
+  const showComp = canComp && !!comps.data
+  // Until the comp is known, the cost for the rate isn't either, so it can't be typed over.
+  const compPending = !role.ready || (canComp && comps.data === undefined)
+  const changeComp = (next: EstimateComp) => {
+    setDraft((d) => ({ ...d, pointsPct: pointsAfterComp(d.pointsPct, comp, next) }))
+    setCompEdit(next)
+  }
 
   const savedDraft = draftOf(estimate)
-  const dirty = Object.keys(estimateChanges(savedDraft, draft)).filter((k) => !['figures', 'pricedAt'].includes(k)).length > 0 || feeChanges(data.feesOf(estimate.id), overrides).upsert.length + feeChanges(data.feesOf(estimate.id), overrides).remove.length > 0
+  const dirty = compDirty || Object.keys(estimateChanges(savedDraft, draft)).filter((k) => !['figures', 'pricedAt'].includes(k)).length > 0 || feeChanges(data.feesOf(estimate.id), overrides).upsert.length + feeChanges(data.feesOf(estimate.id), overrides).remove.length > 0
 
   // Autosave. The Selected estimate also writes itself to the file (Connor, 2026-11-23: automatic both ways).
   useEffect(() => {
@@ -74,6 +94,7 @@ export function EstimateEditor({ loan, estimate, data, selected, onSelect, onCom
     const t = setTimeout(async () => {
       setState('saving')
       try {
+        if (compDirty) await saveComp(estimate.id, comp)
         const ready = await data.save(estimate, draft, overrides)
         setDraft((d) => withSaved(d, ready))
         if (selected) await onSelect({ ...estimate, ...ready }, { quiet: true })
@@ -85,7 +106,7 @@ export function EstimateEditor({ loan, estimate, data, selected, onSelect, onCom
       }
     }, AUTOSAVE_MS)
     return () => clearTimeout(t)
-  }, [draft, overrides, dirty, selected])
+  }, [draft, overrides, dirty, selected, comp.paidBy, comp.pct])
   useEffect(() => onSaveState(state), [state, onSaveState])
 
   const set =
@@ -272,8 +293,15 @@ export function EstimateEditor({ loan, estimate, data, selected, onSelect, onCom
                 />
                 <Select label="Loan type" value={draft.mortgageType} options={MORTGAGE_TYPE_OPTIONS} onChange={set('mortgageType')} onClear={() => set('mortgageType')(null)} />
                 <PercentInput label="Rate" value={draft.noteRate} onChange={set('noteRate')} required />
-                <PercentInput label="Points / credit" value={draft.pointsPct} onChange={(v) => set('pointsPct')(v ?? 0)} hint={draft.pointsPct < 0 ? `${formatCurrency(r.lenderCredit - draft.lenderCredit)} credit` : draft.pointsPct > 0 ? `${formatCurrency(pointsAmount(draft.pointsPct, f.totalLoanAmount))} in points` : 'Negative = credit'} />
-                <CurrencyInput label="Lender credit ($)" value={draft.lenderCredit} onChange={(v) => set('lenderCredit')(v ?? 0)} />
+                <PercentInput
+                  label={showComp ? 'Points (cost for the rate)' : 'Points'}
+                  value={showComp ? rateCost(draft.pointsPct, comp) : draft.pointsPct}
+                  onChange={(v) => set('pointsPct')(showComp ? netPoints(v ?? 0, comp) : (v ?? 0))}
+                  readOnly={compPending}
+                  hint={comps.isError ? 'Could not load your comp. Reload the page.' : compPending ? 'Loading…' : draft.pointsPct ? `${showComp ? 'Borrower sees ' : ''}${formatPercent(draft.pointsPct)} (${formatCurrency(pointsAmount(draft.pointsPct, f.totalLoanAmount))})` : showComp ? 'Borrower sees 0 points' : 'Can be negative'}
+                />
+                {showComp && <CompFields comp={comp} onChange={changeComp} pointsPct={draft.pointsPct} loanAmount={f.totalLoanAmount} />}
+                <CurrencyInput label="Lender credit ($)" value={draft.lenderCredit} onChange={(v) => set('lenderCredit')(v ?? 0)} hint="Separate from points" />
                 <NumberInput label="Lock" suffix="days" value={draft.lockDays} onChange={set('lockDays')} maxDecimals={0} />
                 <DateInput label="Quote date" value={draft.quoteDate} onChange={set('quoteDate')} />
                 <Select label="Term" value={draft.termMonths ? String(draft.termMonths) : null} options={TERM_OPTIONS} onChange={(v) => set('termMonths')(Number(v))} />

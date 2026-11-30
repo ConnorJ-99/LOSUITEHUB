@@ -136,11 +136,14 @@ describe('computeEstimate', () => {
     expect(after.pitia).toBe(before.pitia)
   })
 
-  it('negative points are a lender credit', () => {
-    const base = computeEstimate(draft(), [], templates, facts).saved
-    const credit = computeEstimate(draft({ pointsPct: -0.135 }), [], templates, facts).saved
-    expect(credit.lenderCredit).toBe(Math.round(378_026.69 * 0.135) / 100)
-    expect(credit.cashToClose).toBeCloseTo(base.cashToClose - credit.lenderCredit, 2)
+  it('negative points lower section A and leave the lender credit alone', () => {
+    const base = computeEstimate(draft({ lenderCredit: 500 }), [], templates, facts)
+    const neg = computeEstimate(draft({ lenderCredit: 500, pointsPct: -0.135 }), [], templates, facts)
+    const off = Math.round(378_026.69 * 0.135) / 100
+    expect(neg.lenderCredit).toBe(500)
+    expect(neg.priced.lines.find((l) => l.key === 'points')!.atClosing).toBe(-off)
+    expect(neg.priced.totals.A).toBeCloseTo(base.priced.totals.A - off, 2)
+    expect(neg.saved.cashToClose).toBeCloseTo(base.saved.cashToClose - off, 2)
   })
 
   it('uses the estimate’s saved fee rules over today’s fee list', () => {

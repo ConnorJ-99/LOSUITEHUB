@@ -4,6 +4,7 @@ import type { Estimate, EstimateDraft, EstimateProgram } from '@/lib/estimates/e
 import type { ProductFamily } from '@/lib/products/taxonomy'
 import type { ScenarioDraft } from '@/lib/pricing/scenario'
 import { db, keys, num, unwrap } from './client'
+import { fetchEstimateComp, saveEstimateComp } from './estimateComp'
 import { scenarioRow, toScenario } from './pricing'
 
 // Estimates (Scenarios & Estimate): pricing_scenarios rows with their
@@ -171,10 +172,14 @@ export async function resetFees(estimateId: string, feeKey?: string): Promise<vo
 export async function copyEstimatesTo(fromLoanId: string, toLoanId: string, organizationId: string): Promise<number> {
   const source = unwrap<Record<string, unknown>[]>(await db().from('pricing_scenarios').select(ESTIMATE_SELECT).eq('loan_id', fromLoanId).is('archived_at', null).order('created_at')).map(toEstimate)
   const { data: feeRows } = await db().from('loan_fees').select('pricing_scenario_id, fee_key, section, name, at_closing, before_closing, paid_by, apr, paid_to, is_custom').eq('loan_id', fromLoanId)
+  // Your comp goes with each copy (only the file's LO and Admin can read it).
+  const comps = await fetchEstimateComp(fromLoanId)
   for (const e of source) {
     const { id, program, createdAt: _c, updatedAt: _u, ...draft } = e
     const row = estimateRow({ ...draft, loanId: toLoanId, propertyId: null, programOptionId: null, fromLoanId, lenderName: draft.lenderName ?? program?.lenderShortName ?? program?.lenderName ?? null, programName: draft.programName ?? program?.programName ?? null })
     const created = unwrap<{ id: string }>(await db().from('pricing_scenarios').insert({ ...row, organization_id: organizationId }).select('id').single())
+    const comp = comps?.get(id)
+    if (comp) await saveEstimateComp(toLoanId, organizationId, created.id, comp)
     const fees = ((feeRows ?? []) as FeeRow[]).filter((f) => f.pricing_scenario_id === id)
     if (fees.length) unwrap(await db().from('loan_fees').insert(fees.map((f) => ({ ...f, organization_id: organizationId, loan_id: toLoanId, pricing_scenario_id: created.id }))).select('id'))
   }

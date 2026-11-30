@@ -179,7 +179,7 @@ function OptionCard({ token, session, option: o, picked, anyPicked, onPicked, on
     if (action === 'pdf' && r.body.url) window.location.assign(r.body.url)
     if (action === 'pick') onPicked(o.estimateId)
   }
-  const costs = o.pointsPct > 0 ? `${formatPercent(o.pointsPct)} points` : o.lenderCredit > 0 ? `${formatCurrency(o.lenderCredit)} lender credit` : 'No points'
+  const costs = [o.pointsPct ? `${formatPercent(o.pointsPct)} points` : null, o.lenderCredit > 0 ? `${formatCurrency(o.lenderCredit)} lender credit` : null].filter(Boolean).join(' · ') || 'No points'
   return (
     <article className={`flex w-[85%] shrink-0 snap-center flex-col rounded-xl border-2 bg-white p-4 shadow-soft md:w-auto ${picked ? 'border-nurture' : 'border-transparent ring-1 ring-border'}`}>
       <p className="text-xs font-semibold uppercase tracking-wide text-primary">{o.name}</p>

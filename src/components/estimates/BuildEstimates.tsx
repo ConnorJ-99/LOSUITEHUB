@@ -4,7 +4,11 @@ import { PlusIcon, SparklesIcon, StarIcon, XIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from 'cn'
 import { Button } from '@/components/ui/button'
-import { Card, CurrencyInput, DateInput, SearchInput, Select } from '@/components/shared'
+import { Card, CurrencyInput, DateInput, SearchInput, PercentInput, Select } from '@/components/shared'
+import { useEstimateComp, useSaveEstimateComp } from '@/lib/api/estimateComp'
+import { useFileRole } from '@/lib/api/fileRole'
+import { NO_COMP, netPoints, type EstimateComp } from '@/lib/calc/estimateComp'
+import { COMP_PAID_BY } from './CompFields'
 import { TERM_OPTIONS } from '@/components/profile/options'
 import { newProgramOption, useProgramList } from '@/lib/api/estimates'
 import { useHotPrograms } from '@/lib/api/hotPrograms'
@@ -58,6 +62,12 @@ export function BuildEstimates({ loan, data, onClose, onCreated }: { loan: LoanP
   const [rows, setRows] = useState<BuildRow[]>([])
   const [creating, setCreating] = useState(false)
   const [preselected, setPreselected] = useState(false)
+  // The LO's comp for every row (the file's LO and the Admin login only); the rows' points are the cost for the rate.
+  const role = useFileRole(loan.id)
+  const comps = useEstimateComp(loan.id, role.role === 'lo' || role.role === 'admin')
+  const saveComp = useSaveEstimateComp(loan.id, loan.organizationId)
+  const [comp, setComp] = useState<EstimateComp>(NO_COMP)
+  const showComp = (role.role === 'lo' || role.role === 'admin') && !!comps.data
 
   const onFile: Pick[] = []
   for (const o of options.data ?? []) {
@@ -115,7 +125,7 @@ export function BuildEstimates({ loan, data, onClose, onCreated }: { loan: LoanP
   const names: string[] = []
   for (const r of rows) names.push(r.label.trim() || estimateName(`${r.programName} · ${r.lenderName}`, [...takenBefore, ...names]))
   const sharedForDraft: SharedDeal = { ...shared, sellerCredits: shared.sellerCredits === loanSeller ? null : shared.sellerCredits }
-  const drafts = rows.map((r, i) => draftFromRow(base, r, sharedForDraft, isPurchase, names[i]))
+  const drafts = rows.map((r, i) => draftFromRow(base, { ...r, pointsPct: showComp ? netPoints(r.pointsPct, comp) : r.pointsPct }, sharedForDraft, isPurchase, names[i]))
   const previews = drafts.map((x, i) => computeEstimate({ ...x, feeRules: activeRules(data.templates, rows[i].lenderId) }, [], data.templates, facts).saved)
 
   const create = async () => {
@@ -133,6 +143,7 @@ export function BuildEstimates({ loan, data, onClose, onCreated }: { loan: LoanP
         if (optionId) used.add(optionId)
         const created = await data.create({ ...drafts[i], programOptionId: optionId }, [], r.lenderId)
         ids.push(created.id)
+        if (showComp && comp.pct > 0) await saveComp(created.id, comp)
       }
       await data.refresh()
       toast.success(`Created ${ids.length} estimate${ids.length > 1 ? 's' : ''} as Drafts`)
@@ -218,6 +229,17 @@ export function BuildEstimates({ loan, data, onClose, onCreated }: { loan: LoanP
               {isPurchase && <CurrencyInput label="Seller credit" value={shared.sellerCredits} onChange={(v) => setShared({ ...shared, sellerCredits: v })} />}
               {isPurchase && <CurrencyInput label="Earnest money" value={shared.earnestMoney} onChange={(v) => setShared({ ...shared, earnestMoney: v })} placeholder={formatCurrency(facts.earnestMoney)} />}
             </div>
+            {showComp && (
+              <div className="mt-3 flex flex-wrap items-end gap-3 rounded-lg border border-dashed p-3">
+                <div className="w-40">
+                  <Select label="My comp paid by" value={comp.paidBy} options={COMP_PAID_BY} onChange={(paidBy) => setComp({ ...comp, paidBy })} />
+                </div>
+                <div className="w-32">
+                  <PercentInput label="My comp" value={comp.pct || null} onChange={(v) => setComp({ ...comp, pct: Math.min(Math.max(v ?? 0, 0), 10) })} />
+                </div>
+                <p className="min-w-0 flex-1 pb-1 text-xs text-muted-foreground">Only the file's loan officer and Admin see this. Rows' points are the cost for the rate{comp.paidBy === 'borrower' && comp.pct > 0 ? `; the borrower sees ${comp.pct.toFixed(3)}% more.` : '.'}</p>
+              </div>
+            )}
           </div>
           {rows.length === 0 ? (
             <p className="p-6 text-center text-sm text-muted-foreground">Check one or more programs on the left. Each check adds a row.</p>
@@ -230,7 +252,7 @@ export function BuildEstimates({ loan, data, onClose, onCreated }: { loan: LoanP
                     <th className="py-2 font-medium">Program · label</th>
                     <th className="py-2 font-medium">Lender</th>
                     <th className="w-24 py-2 font-medium">Rate</th>
-                    <th className="w-24 py-2 font-medium">Points / credit</th>
+                    <th className="w-24 py-2 font-medium">Points</th>
                     <th className="w-32 py-2 font-medium">{isPurchase ? 'Down payment' : 'Loan amount'}</th>
                     <th className="w-24 py-2 font-medium">Term</th>
                     <th className="py-2 font-medium">Preview</th>

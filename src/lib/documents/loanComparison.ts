@@ -50,8 +50,8 @@ export interface ComparisonInput {
 
 const BEST: Record<QuoteSort, string> = { rate: 'Lowest rate', cash: 'Lowest cash to close', payment: 'Lowest payment', cost: 'Lowest cost over time' }
 
-/** Points (+) or credit (−) as a percent, e.g. "0.500 pts" or "0.250 credit". */
-const pointsText = (pct: number) => (pct === 0 ? 'None' : pct > 0 ? `${pct.toFixed(3)} pts` : `${(-pct).toFixed(3)} credit`)
+/** Points as a percent, e.g. "0.500 pts" or "-0.250 pts". */
+const pointsText = (pct: number) => (pct === 0 ? 'None' : `${pct.toFixed(3)} pts`)
 
 /** Everything the loan comparison PDF shows, cheapest rate first. */
 export function loanComparison(input: ComparisonInput): LoanComparison {
@@ -86,7 +86,7 @@ export function loanComparison(input: ComparisonInput): LoanComparison {
     })),
     rows: [
       { label: 'Interest rate', values: col((o) => formatPercent(o.quote.rate, 3)), strong: true },
-      { label: 'Points or credit', values: col((o) => pointsText(o.quote.pointsPct)) },
+      { label: 'Points', values: col((o) => pointsText(o.quote.pointsPct)) },
       { label: 'Rate lock', values: col((o) => (o.quote.lockDays ? `${o.quote.lockDays} days` : '—')) },
       { label: 'Closing costs', values: col((o) => formatCurrency(o.closingCosts)) },
       { label: 'Lender credit', values: col((o) => (o.quote.lenderCredit ? `-${formatCurrency(o.quote.lenderCredit)}` : '—')) },

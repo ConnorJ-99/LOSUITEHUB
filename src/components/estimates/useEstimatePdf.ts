@@ -4,7 +4,7 @@ import type { LoanProfile } from '@/lib/api/types'
 import type { FeeOverride } from '@/lib/calc'
 import { nowIso } from '@/lib/dates'
 import { FEE_WORKSHEET_TEMPLATE, feeWorksheet, joinNames, missingForBorrowerPdf, worksheetFileName } from '@/lib/documents/feeWorksheet'
-import { computeEstimate, pricingDraft, type Estimate, type EstimateDraft } from '@/lib/estimates/estimate'
+import { computeEstimate, type Estimate, type EstimateDraft } from '@/lib/estimates/estimate'
 import { remainingLiensFor } from '@/lib/pricing/scenario'
 import { draftOf, type EstimateData } from './useEstimateData'
 
@@ -19,7 +19,7 @@ export function useEstimatePdf(loan: LoanProfile, data: EstimateData) {
   const worksheetFor = (estimate: Estimate, draft: EstimateDraft = draftOf(estimate), overrides: FeeOverride[] = data.feesOf(estimate.id), preparedAt = nowIso()) => {
     const facts = draft.loanSnapshot?.facts ?? data.factsFor(draft.propertyId)
     const r = computeEstimate(draft, overrides, data.templates, facts)
-    const at = pricingDraft(draft)
+    const at = draft
     const missing = missingForBorrowerPdf(at, loan.purpose)
     if (missing.length) return { missing, worksheet: null, figures: r.priced.figures, scenario: at }
     const property = data.properties.find((p) => p.id === draft.propertyId) ?? null

@@ -564,7 +564,8 @@ export function buildMismo34(input: MismoInput): string {
             el('URLA_DETAIL', [
               leaf('AlterationsImprovementsAndRepairsAmount', d.improvementsAmount),
               leaf('ApplicationTakenMethodType', method ? map.applicationMethod[method] : null),
-              leaf('BorrowerPaidDiscountPointsTotalAmount', d.discountPointsAmount),
+              // Negative points (the cost of the rate) have no place in MISMO's borrower-paid total.
+              leaf('BorrowerPaidDiscountPointsTotalAmount', d.discountPointsAmount != null && d.discountPointsAmount < 0 ? null : d.discountPointsAmount),
               leaf('BorrowerRequestedLoanAmount', d.loanAmount),
               leaf('EstimatedClosingCostsAmount', d.estimatedClosingCosts),
               leaf('PrepaidItemsEstimatedAmount', d.prepaidItemsAmount),

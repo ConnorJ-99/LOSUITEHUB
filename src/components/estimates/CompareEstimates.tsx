@@ -185,7 +185,7 @@ export function CompareEstimates({ loan, data, estimates, selectedId, readOnly, 
               <Row label="Points / credit">
                 {cols.map((e) => (
                   <td key={e.id} className={cn(cell(false), tint(e))}>
-                    {e.pointsPct > 0 ? `${e.pointsPct.toFixed(3)} pt · ${formatCurrency(round((fig(e).totalLoanAmount * e.pointsPct) / 100))}` : e.pointsPct < 0 ? `${e.pointsPct.toFixed(3)}%` : '—'}
+                    {e.pointsPct ? `${e.pointsPct.toFixed(3)} pt · ${formatCurrency(round((fig(e).totalLoanAmount * e.pointsPct) / 100))}` : '—'}
                     {fig(e).lenderCredit > 0 && ` · ${formatCurrency(fig(e).lenderCredit)} credit`}
                   </td>
                 ))}

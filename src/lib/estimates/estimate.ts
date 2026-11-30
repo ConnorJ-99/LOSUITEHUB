@@ -12,7 +12,6 @@ import {
   firstPaymentDateFor,
   taxReserveMonths,
   type FeeContext,
-  pointsAmount,
   qualifying,
   round,
   type BreakEven,
@@ -24,7 +23,7 @@ import {
 import type { MortgageType } from '@/lib/api/types'
 import type { LoanPurpose } from '@/lib/pipeline/stages'
 import type { ProductFamily } from '@/lib/products/taxonomy'
-import { priceScenario, scenarioFigures, type PricingScenario, type ScenarioDraft } from '@/lib/pricing/scenario'
+import { priceScenario, type PricingScenario, type ScenarioDraft } from '@/lib/pricing/scenario'
 
 export interface EstimateProgram {
   programId: string
@@ -170,20 +169,13 @@ export interface SavedFigures {
   cltvPct?: number | null
 }
 
-/** The scenario as the fee engine prices it: negative points become a lender credit. */
-export function pricingDraft(e: ScenarioDraft): ScenarioDraft {
-  if (e.pointsPct >= 0) return e
-  const total = scenarioFigures(e).totalLoanAmount
-  return { ...e, pointsPct: 0, lenderCredit: round(e.lenderCredit + pointsAmount(-e.pointsPct, total)) }
-}
-
 export interface EstimateResult {
   priced: ReturnType<typeof priceScenario>
   /** Down payment assistance / gift funds at closing, its monthly payment and CLTV with its lien. */
   dpaAmount: number
   dpaMonthly: number
   cltvPct: number | null
-  /** Lender credit in dollars, including negative points. */
+  /** Lender credit in dollars (points, even negative ones, are in section A). */
   lenderCredit: number
   sellerCredits: number
   earnestMoney: number
@@ -203,7 +195,8 @@ export function computeEstimate(e: EstimateDraft, overrides: FeeOverride[], temp
   // DPA / gift funds (purchases): they lower cash to close; a repayable DPA adds its payment.
   const dpa = isPurchase ? activeDpa(e.dpa) : null
   const dpaPayment = dpaMonthly(dpa)
-  const priceAt = pricingDraft({ ...e, upfrontFeePct: facts.upfrontFeePct ?? null, miRatePct: facts.miRatePct ?? null })
+  // Points are the cost of the rate and may be negative; the lender credit is separate (Connor, 2026-11-30).
+  const priceAt = { ...e, upfrontFeePct: facts.upfrontFeePct ?? null, miRatePct: facts.miRatePct ?? null }
   const priced = priceScenario(priceAt, facts.purpose, e.feeRules ?? activeRules(templates, null), overrides, round(facts.otherFinancing + dpaPayment), smartFeeContext(e, facts))
   const f = priced.figures
   const lenderCredit = priceAt.lenderCredit
@@ -345,7 +338,7 @@ export interface BuildRow {
   /** Blank = the program and lender. */
   label: string
   ratePct: number | null
-  /** Points (+) or credit (−) as a percent. */
+  /** Points (+ or −) as a percent. */
   pointsPct: number
   /** Purchase: down payment percent. */
   downPct: number | null
@@ -542,7 +535,7 @@ export interface SelectRow {
 
 const pct = (n: number | null, d = 3) => (n == null ? '—' : `${n.toFixed(d)}%`)
 const pointsText = (pointsPct: number, lenderCredit: number) =>
-  [pointsPct > 0 ? `${pointsPct.toFixed(3)} pt` : pointsPct < 0 ? `${pointsPct.toFixed(3)}%` : null, lenderCredit > 0 ? `${money(lenderCredit)} credit` : null].filter(Boolean).join(' · ') || '0 pts'
+  [pointsPct ? `${pointsPct.toFixed(3)} pt` : null, lenderCredit > 0 ? `${money(lenderCredit)} credit` : null].filter(Boolean).join(' · ') || '0 pts'
 
 /** What "Select for this file" changes, for the confirm ("FHA 30 Fixed → Conv 30 HomeReady"). */
 export function selectRows(current: Pick<Estimate, 'program' | 'programName' | 'lenderName' | 'pointsPct' | 'lenderCredit' | 'figures'> | null, next: Pick<Estimate, 'program' | 'programName' | 'lenderName' | 'pointsPct' | 'lenderCredit' | 'figures'>, isPurchase: boolean): SelectRow[] {
