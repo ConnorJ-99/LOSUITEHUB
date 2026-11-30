@@ -1,8 +1,13 @@
 # Conditions in MyHome, info requests and e-signing (plan, Connor 2026-11-30)
 
-Nothing here is built yet. Three stages, his OK after each.
+Stage 1 is built and live (2026-11-30). Stages 2 and 3 are not; his OK after each.
 
-## Today
+His answers (2026-11-30): conditions already on files stay hidden until switched
+on; new ones show only when switched on; no person picked = both borrowers, one
+upload completes it; signing links may go in texts (he presses Send); `pdf-lib`
+and the four signing tables are OK.
+
+## Before Stage 1
 
 MyHome doesn't read `loan_conditions`. It shows `document_requests` rows for
 that borrower (`itemsOf` in the `myhome` function), so a condition shows only
@@ -10,10 +15,10 @@ once something was requested under it ("Request docs" / Add conditions + Send
 upload link). A condition that was only typed or suggested never shows, and
 neither does an item saved for the whole file (no contact).
 
-## Stage 1: conditions in MyHome
+## Stage 1: conditions in MyHome (live)
 
-- A borrower condition added on Docs & Conditions gets an item in MyHome with
-  an Upload button. Title, realtor, processor/LO and appraisal conditions never show.
+- A borrower condition switched on in Docs & Conditions gets an item in MyHome with
+  an Upload button (asking for a document under one switches it on). Title, realtor, processor/LO and appraisal conditions never show.
 - Each has a "Show in MyHome" switch, who it's for, and the words the borrower
   sees (starts as the condition's text, which can be lender wording).
 - Uploads, Accept / Reject and "Received" work as they do now.

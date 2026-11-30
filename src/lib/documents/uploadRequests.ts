@@ -5,6 +5,7 @@
 // Documents tab checklist (document_requests); nothing here sends.
 
 import type { DocumentKind } from '@/lib/api/documents'
+import { isConditionItem } from '../../../supabase/functions/myhome/items'
 import { stillNeeded, type ItemStatus } from '../../../supabase/functions/document-upload/rules'
 
 export type CatalogCategory = 'income' | 'assets' | 'credit' | 'property' | 'other'
@@ -45,6 +46,8 @@ export interface ExistingItem {
   contactId: string | null
   ruleKey: string
   status: ItemStatus
+  /** Whose upload link has it, if any. */
+  linkContactId?: string | null
 }
 
 const slug = (s: string) =>
@@ -79,7 +82,10 @@ export function planRequest(existing: ExistingItem[], picked: PickedItem[], cont
     const ruleKey = ruleKeyOf(p)
     if (seen.has(ruleKey)) continue
     seen.add(ruleKey)
-    const row = existing.find((e) => e.ruleKey === ruleKey && e.contactId === contactId)
+    const row =
+      existing.find((e) => e.ruleKey === ruleKey && e.contactId === contactId) ??
+      // A condition's item for every borrower goes out on this link, unless another borrower's link has it.
+      existing.find((e) => e.ruleKey === ruleKey && e.contactId === null && isConditionItem(ruleKey) && (!e.linkContactId || e.linkContactId === contactId))
     if (!row) plan.add.push({ ...p, ruleKey })
     else if (row.status === 'received' || row.status === 'reviewed') plan.skip.push({ label: p.label, why: row.status === 'reviewed' ? 'already accepted' : 'already received, waiting for your review' })
     else plan.reuse.push({ id: row.id, item: { ...p, ruleKey } })

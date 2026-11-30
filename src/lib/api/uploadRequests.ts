@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '@/lib/auth/context'
 import { planRequest, newToken, remindersDue, sha256Hex, uploadMessages, uploadUrl, type CatalogCategory, type CatalogItem, type PickedItem, type RequestPlan } from '@/lib/documents/uploadRequests'
+import { isConditionItem } from '../../../supabase/functions/myhome/items'
 import type { ItemStatus } from '../../../supabase/functions/document-upload/rules'
 import { db, keys, unwrap } from './client'
 import type { DocumentKind } from './documents'
@@ -135,9 +136,9 @@ export interface SendRequestInput {
  * email with the link in the Action Queue. Nothing is sent from here.
  */
 export async function sendDocumentRequest(v: SendRequestInput): Promise<{ url: string; plan: RequestPlan; drafts: number }> {
-  const existing = unwrap<{ id: string; contact_id: string | null; rule_key: string; status: ItemStatus }[]>(await db().from('document_requests').select('id, contact_id, rule_key, status').eq('loan_id', v.loanId))
+  const existing = unwrap<{ id: string; contact_id: string | null; rule_key: string; status: ItemStatus; link: { contact_id: string } | null }[]>(await db().from('document_requests').select('id, contact_id, rule_key, status, link:document_upload_links!document_requests_link_id_fkey ( contact_id )').eq('loan_id', v.loanId))
   const plan = planRequest(
-    existing.map((e) => ({ id: e.id, contactId: e.contact_id, ruleKey: e.rule_key, status: e.status })),
+    existing.map((e) => ({ id: e.id, contactId: e.contact_id, ruleKey: e.rule_key, status: e.status, linkContactId: e.link?.contact_id ?? null })),
     v.picked,
     v.borrower.contactId,
   )
@@ -152,7 +153,7 @@ export async function sendDocumentRequest(v: SendRequestInput): Promise<{ url: s
   )[0]
   if (!link) throw new Error('The link could not be made.')
   // An item asked again keeps its condition unless one is picked; a new item with none gets one from the database (conditions only).
-  const common = (i: PickedItem & { ruleKey: string }) => ({ instructions: i.instructions.trim() || null, catalog_key: i.key, ...(i.conditionId ? { condition_id: i.conditionId } : {}), link_id: link.id, due_on: v.dueOn })
+  const common = (i: PickedItem & { ruleKey: string }) => ({ instructions: i.instructions.trim() || null, catalog_key: i.key && isConditionItem(i.key) ? null : i.key, ...(i.conditionId ? { condition_id: i.conditionId } : {}), link_id: link.id, due_on: v.dueOn })
   if (plan.add.length) {
     unwrap(
       await db()

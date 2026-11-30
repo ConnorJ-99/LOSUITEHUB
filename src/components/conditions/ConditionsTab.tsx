@@ -21,6 +21,7 @@ import type { StepResult } from '@/lib/loanfile/workflow'
 import type { Flagged } from '@/lib/conditions/suggest'
 import { FlaggedNote, SuggestedConditions, useConditionSuggestions } from './SuggestedConditions'
 import { RequestRow, UploadLinks } from './ConditionDocuments'
+import { MyHomeSwitch } from './MyHomeSwitch'
 
 const STATUS_CLASS: Record<ConditionStatus, string> = {
   outstanding: 'border-amber-200 bg-amber-50 text-amber-900',
@@ -74,11 +75,12 @@ export function ConditionsTab({ loan, step }: { loan: LoanProfile; step: StepRes
   const loose = asked.filter((r) => !placed.has(r.id))
   const chosen = list.filter((c) => ticked.has(c.id) && isOpen(c))
 
-  const change = (c: Condition, changes: ConditionChanges) =>
+  const change = (c: Condition, changes: ConditionChanges, done?: () => void) =>
     update.mutate(
       { id: c.id, changes },
       {
         onSuccess: () => {
+          done?.()
           if (changes.status === undefined || !step || step.status === 'done' || step.status === 'na') return
           const after = conditionCounts(list.map((x) => (x.id === c.id ? changes.status! : x.status)))
           if (after.allHandedIn)
@@ -163,6 +165,7 @@ export function ConditionsTab({ loan, step }: { loan: LoanProfile; step: StepRes
                 onChange={(changes) => change(c, changes)}
                 onRemove={async () => (await confirmAction('Remove this condition? Documents asked for under it stay on the file.', { confirmLabel: 'Remove', destructive: true })) && remove.mutate(c.id, { onError: (e) => toast.error(e.message) })}
               >
+                {loan.stage !== 'closed' && <MyHomeSwitch n={i + 1} c={c} requests={requestsUnder(c, asked)} people={people.data ?? []} busy={update.isPending} onChange={(changes, done) => change(c, changes, done)} />}
                 {docsUnder(requestsUnder(c, asked))}
               </ConditionRow>
             ))}

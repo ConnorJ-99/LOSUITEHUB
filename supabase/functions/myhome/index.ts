@@ -69,6 +69,7 @@
 // Connor's GHL email ("Send MyHome code to GHL", the ghl function).
 
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2.118.0'
+import { myHomeItems, type MyHomeItem } from './items.ts'
 import { ASK_KINDS, ASSET_CATEGORIES, BUDGET_SCHEDULE_VALUES, START_GOALS, CODE_LENGTH, GOAL_UPDATE_KINDS, INVITE_TOKEN, LINK_GONE, LOCKED, NOT_OPEN, NOT_SIGNED_IN, NOT_YOURS, NO_MATCH, STAFF_EMAIL, TURNED_OFF, areaForCounty, cleanCode, countyName, emailLooksValid, fileLabel, isLocked, loanLine, normEmail, orderFiles, pickAccount, sameCode, viewFor, zillowUrl, type AccountMatch, type AccountStatus, type AskKind, type AssetCategory, type BudgetSchedule, type StartGoal, type MyHomeAssets, type MyHomeBudget, type GoalUpdateKind, type MyHomeClosed, type MyHomeFile, type MyHomeGoal, type MyHomeLo, type MyHomeMe, type MyHomeNurture, type MyHomeView } from './rules.ts'
 import { groupByHome, homeRequestProblem, portalStep, stepMessage, type HomeRequestInput, type PortalDoc, type PortalMilestone, type PortalStage, type PortalView, type RequestStatus } from '../document-upload/portal.ts'
 import { canUpload, fileProblem, safeFileName, type UploadItem } from '../document-upload/rules.ts'
@@ -322,11 +323,11 @@ interface ItemRow {
   document_id: string | null
 }
 
-/** Every request for this person on the file (waived ones left out), like a portal link's. */
+/** What's asked of this person on the file: their items, and the whole file's where the condition is switched on (items.ts). */
 async function itemsOf(db: SupabaseClient, account: AccountRow, l: OpenFile): Promise<ItemRow[]> {
-  const r = await db.from('document_requests').select('id, label, instructions, status, reject_reason, due_on, kind, document_id').eq('loan_id', l.id).eq('contact_id', account.contact_id).neq('status', 'waived').order('requested_at')
+  const r = await db.from('document_requests').select('id, label, instructions, status, reject_reason, due_on, kind, document_id, contact_id, condition_id, rule_key, condition:loan_conditions!document_requests_condition_id_fkey ( show_in_myhome, contact_id, status )').eq('loan_id', l.id).or(`contact_id.eq.${account.contact_id},contact_id.is.null`).neq('status', 'waived').order('requested_at')
   if (r.error) throw new Error(r.error.message)
-  return r.data as ItemRow[]
+  return myHomeItems(r.data as unknown as (ItemRow & MyHomeItem)[], account.contact_id)
 }
 
 /** The status step, published letters and estimates by home, and this person's home requests. */

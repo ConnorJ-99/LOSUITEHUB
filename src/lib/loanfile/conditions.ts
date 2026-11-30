@@ -34,6 +34,12 @@ export interface Condition {
   sourceKey?: string | null
   /** The document request it follows, if any. */
   documentRequestId?: string | null
+  /** Shows in the borrower's MyHome. Undefined before the conditions in MyHome script has run. */
+  showInMyHome?: boolean
+  /** The words the borrower sees; null = the condition's own. */
+  borrowerLabel?: string | null
+  /** Who it's for in MyHome; null = every borrower on the file. */
+  contactId?: string | null
 }
 
 /** Off our plate: sent to the lender, cleared, or waived. */

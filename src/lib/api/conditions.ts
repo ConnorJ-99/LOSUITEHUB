@@ -15,6 +15,9 @@ interface ConditionRow {
   status_changed_at: string
   source_key?: string | null
   document_request_id?: string | null
+  show_in_myhome?: boolean
+  borrower_label?: string | null
+  contact_id?: string | null
 }
 
 // * so the tab works before the suggested conditions script adds source_key.
@@ -30,6 +33,9 @@ const toCondition = (r: ConditionRow): Condition => ({
   statusChangedAt: r.status_changed_at,
   sourceKey: r.source_key ?? null,
   documentRequestId: r.document_request_id ?? null,
+  showInMyHome: r.show_in_myhome,
+  borrowerLabel: r.borrower_label ?? null,
+  contactId: r.contact_id ?? null,
 })
 
 /** A file's conditions, in list order (the Conditions tab, and the assistant). */
@@ -51,6 +57,8 @@ function useInvalidate(loanId: string) {
     queryClient.invalidateQueries({ queryKey: keys.conditions(loanId) })
     // The pipeline cards show "X of Y cleared".
     queryClient.invalidateQueries({ queryKey: keys.pipeline })
+    // Showing a condition in MyHome makes (or removes) its upload item.
+    queryClient.invalidateQueries({ queryKey: keys.documentRequests(loanId) })
   }
 }
 
@@ -81,7 +89,7 @@ export function useAddConditions(loanId: string, organizationId: string) {
   })
 }
 
-export type ConditionChanges = Partial<Pick<Condition, 'body' | 'party' | 'status' | 'dueOn' | 'notes'>>
+export type ConditionChanges = Partial<Pick<Condition, 'body' | 'party' | 'status' | 'dueOn' | 'notes' | 'showInMyHome' | 'borrowerLabel' | 'contactId'>>
 
 export function useUpdateCondition(loanId: string) {
   const invalidate = useInvalidate(loanId)
@@ -92,6 +100,9 @@ export function useUpdateCondition(loanId: string) {
         ...(changes.party !== undefined ? { party: changes.party } : {}),
         ...(changes.status !== undefined ? { status: changes.status } : {}),
         ...(changes.dueOn !== undefined ? { due_on: changes.dueOn } : {}),
+        ...(changes.showInMyHome !== undefined ? { show_in_myhome: changes.showInMyHome } : {}),
+        ...(changes.borrowerLabel !== undefined ? { borrower_label: changes.borrowerLabel?.trim() || null } : {}),
+        ...(changes.contactId !== undefined ? { contact_id: changes.contactId } : {}),
         ...(changes.notes !== undefined ? { notes: changes.notes?.trim() || null } : {}),
       }
       if (unwrap<{ id: string }[]>(await db().from('loan_conditions').update(row).eq('id', id).select('id')).length === 0) throw new Error('This condition was removed, or you do not have permission to change it.')

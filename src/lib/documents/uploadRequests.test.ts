@@ -20,6 +20,15 @@ describe('a request on the checklist', () => {
     expect(p.skip).toEqual([{ label: 'W-2s', why: 'already received, waiting for your review' }])
     expect(p.add.map((a) => a.ruleKey)).toEqual(['bank_statements'])
   })
+  it("a condition's item for every borrower goes on the link, unless another borrower's link has it", () => {
+    const shared = { id: 'r1', contactId: null, ruleKey: 'condition_c1', status: 'requested' as const }
+    const plan = (linkContactId: string | null) => planRequest([{ ...shared, linkContactId }], [item('condition_c1', 'Letter', 'c1')], 'pat')
+    expect(plan(null).reuse.map((r) => r.id)).toEqual(['r1'])
+    expect(plan('pat').reuse.map((r) => r.id)).toEqual(['r1'])
+    expect(plan('sam').add.map((r) => r.ruleKey)).toEqual(['condition_c1'])
+    expect(planRequest([{ ...shared, status: 'received' }], [item('condition_c1', 'Letter', 'c1')], 'pat').skip).toHaveLength(1)
+    expect(planRequest([{ ...shared, ruleKey: 'leases' }], [item('leases', 'Leases')], 'pat').add).toHaveLength(1)
+  })
   it('typed keys are stable', () => {
     expect(ruleKeyOf({ key: null, label: '  Letter: why the move? ' })).toBe('custom_letter_why_the_move')
   })

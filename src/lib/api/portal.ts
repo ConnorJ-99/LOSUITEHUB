@@ -285,7 +285,7 @@ export function usePortalUploads() {
     retry: false,
     refetchInterval: 60_000,
     queryFn: async (): Promise<PortalUpload[]> => {
-      const r = await db().from('document_requests').select('id, loan_id, label, received_at, contact:contacts ( first_name, last_name )').eq('status', 'received').not('link_id', 'is', null).order('received_at', { ascending: false }).limit(20)
+      const r = await db().from('document_requests').select('id, loan_id, label, received_at, contact:contacts ( first_name, last_name )').eq('status', 'received').or('link_id.not.is.null,rule_key.like.condition_*').order('received_at', { ascending: false }).limit(20)
       if (r.error) return []
       return (r.data as unknown as { id: string; loan_id: string; label: string; received_at: string; contact: { first_name: string; last_name: string | null } | null }[]).map((d) => ({
         id: d.id,
