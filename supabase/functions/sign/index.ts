@@ -9,12 +9,18 @@
 //   purge     removes a deleted file's PDFs
 // A signer (their link's token, then a 24-hour session after their email):
 //   open, email, view, consent, submit, decline
+// The same for a borrower signed in to MyHome (docs/plans/myhome-signing.md):
+// signerId instead of a token. The document must be switched on for MyHome, and
+// the signer must be that borrower by contact, name and email, on an open file.
+// They type their email again, and how they got in goes on the certificate.
+//   show      (the team) turns "Also show in MyHome" on or off
 // Never sends a message.
 
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2.118.0'
 import * as pdfLib from 'npm:pdf-lib@1.17.1'
-import { CLOSED_TEXT, CONSENT_VERSION, MAX_PAGES, SESSION_HOURS, WRONG_EMAIL_LIMIT, centralDate, centralTime, emailOk, linkState, normEmail, pdfProblem, pngOf, signersProblem, type SignBox, type SignerInput, type SignStatus, type SignView } from './rules.ts'
+import { CLOSED_TEXT, CONSENT_VERSION, MAX_PAGES, SESSION_HOURS, VIA_TEXT, WRONG_EMAIL_LIMIT, centralDate, centralTime, emailOk, isMyHomeSigner, linkState, normEmail, pdfProblem, pngOf, signersProblem, type SignBox, type SignerInput, type SignStatus, type SignVia, type SignView } from './rules.ts'
 import { sealPdf } from './seal.ts'
+import { viewFor } from '../myhome/rules.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -46,6 +52,7 @@ interface RequestRow {
   source_sha256: string
   signed_path: string | null
   created_by: string | null
+  show_in_myhome: boolean
 }
 
 interface SignerRow {
@@ -61,11 +68,14 @@ interface SignerRow {
   consented_at: string | null
   consent_version: string | null
   signed_at: string | null
+  contact_id: string | null
   request: RequestRow
+  /** Which way this call came in. */
+  via: SignVia
 }
 
-const REQUEST = 'id, organization_id, loan_id, title, status, source_path, source_sha256, signed_path, created_by'
-const SIGNER = `id, organization_id, request_id, name, email, expires_at, session_hash, session_expires_at, first_viewed_at, consented_at, consent_version, signed_at, request:sign_requests!sign_signers_request_id_fkey ( ${REQUEST} )`
+const REQUEST = 'id, organization_id, loan_id, title, status, source_path, source_sha256, signed_path, created_by, show_in_myhome'
+const SIGNER = `id, organization_id, request_id, name, email, expires_at, session_hash, session_expires_at, first_viewed_at, consented_at, consent_version, signed_at, contact_id, request:sign_requests!sign_signers_request_id_fkey ( ${REQUEST} )`
 
 async function download(db: SupabaseClient, bucket: string, path: string): Promise<Uint8Array> {
   const r = await db.storage.from(bucket).download(path)
@@ -90,9 +100,9 @@ async function finish(db: SupabaseClient, requestId: string): Promise<boolean> {
     const r = must(await db.from('sign_requests').select(REQUEST).eq('id', requestId).single()) as unknown as RequestRow
     const source = await download(db, BUCKET, r.source_path)
     if ((await sha(source)) !== r.source_sha256) throw new Error("The stored document doesn't match the one that was signed.")
-    const people = must(await db.from('sign_signers').select('id, name, email, signature_png, initials_png, signature_how, first_viewed_at, consented_at, consent_version, signed_at, ip, user_agent').eq('request_id', requestId).order('position')) as Record<string, string | null>[]
+    const people = must(await db.from('sign_signers').select('id, name, email, signature_png, initials_png, signature_how, first_viewed_at, consented_at, consent_version, signed_at, signed_via, ip, user_agent').eq('request_id', requestId).order('position')) as Record<string, string | null>[]
     const fields = must(await db.from('sign_fields').select('signer_id, kind, page, x, y, w, h').eq('request_id', requestId)) as (Record<string, unknown> & { signer_id: string })[]
-    const events = must(await db.from('sign_events').select('signer_id, kind, ip, created_at').eq('request_id', requestId).in('kind', Object.keys(EVENT_WORDS)).order('created_at').limit(200)) as { signer_id: string | null; kind: string; ip: string | null; created_at: string }[]
+    const events = must(await db.from('sign_events').select('signer_id, kind, detail, ip, created_at').eq('request_id', requestId).in('kind', Object.keys(EVENT_WORDS)).order('created_at').limit(200)) as { signer_id: string | null; kind: string; detail: { via?: string } | null; ip: string | null; created_at: string }[]
     const org = must(await db.from('organizations').select('name, nmls').eq('id', r.organization_id).single()) as { name: string; nmls: string | null }
     const who = (id: string | null) => people.find((p) => p.id === id)?.name ?? null
     const last = people.map((p) => p.signed_at!).sort().at(-1)!
@@ -102,7 +112,7 @@ async function finish(db: SupabaseClient, requestId: string): Promise<boolean> {
       sourceSha256: r.source_sha256,
       company: `${org.name}${org.nmls ? ` · NMLS #${org.nmls}` : ''}`,
       completedOn: centralTime(last),
-      events: events.map((e) => [centralTime(e.created_at), who(e.signer_id), EVENT_WORDS[e.kind], e.ip ? `IP ${e.ip}` : null].filter(Boolean).join(' · ')),
+      events: events.map((e) => [centralTime(e.created_at), who(e.signer_id), EVENT_WORDS[e.kind], e.detail?.via === 'myhome' ? 'in MyHome' : null, e.ip ? `IP ${e.ip}` : null].filter(Boolean).join(' · ')),
       signers: people.map((p) => ({
         name: p.name!,
         email: p.email!,
@@ -111,6 +121,7 @@ async function finish(db: SupabaseClient, requestId: string): Promise<boolean> {
         how: p.signature_how ?? 'drawn',
         signedDate: centralDate(p.signed_at!),
         lines: [
+          VIA_TEXT[p.signed_via === 'myhome' ? 'myhome' : 'link'],
           `Agreed to sign electronically: ${centralTime(p.consented_at!)} (${p.consent_version})`,
           `Signed: ${centralTime(p.signed_at!)} (${p.signature_how === 'typed' ? 'typed' : 'drawn'} signature)`,
           `IP address: ${p.ip ?? 'not recorded'}`,
@@ -203,6 +214,7 @@ async function send(db: SupabaseClient, me: Staff, body: Record<string, unknown>
       pages,
       createdBy: me.id,
       createdByName: me.name,
+      showInMyhome: body.showInMyhome === true,
       signers: await Promise.all(signers.map(async (s, i) => ({ name: s.name.trim(), email: normEmail(s.email), contactId: s.contactId, tokenHash: await sha(tokens[i]), fields: s.fields.map((f) => ({ kind: f.kind, page: f.page, x: f.x, y: f.y, w: f.w, h: f.h })) }))),
     },
   })
@@ -257,6 +269,10 @@ async function team(db: SupabaseClient, request: Request, body: Record<string, u
     const v = await db.rpc('sign_void', { p_request: r.id, p_by: me.name })
     return v.error ? reply(400, { error: v.error.message }) : reply(200, { ok: true })
   }
+  if (body.action === 'show') {
+    const v = await db.rpc('sign_show_in_myhome', { p_request: r.id, p_on: body.on === true, p_by: me.name })
+    return v.error ? reply(400, { error: v.error.message }) : reply(200, { ok: true })
+  }
   if (body.action === 'finish') return reply(200, { ok: await finish(db, r.id) })
   return reply(200, { url: await link(db, r.signed_path ?? r.source_path, 60) })
 }
@@ -269,7 +285,7 @@ const ipOf = (request: Request) => (request.headers.get('cf-connecting-ip') ?? r
 const uaOf = (request: Request) => (request.headers.get('user-agent') ?? '').slice(0, 300) || null
 
 const event = async (db: SupabaseClient, s: SignerRow, kind: string, request: Request, detail: Record<string, unknown> = {}) => {
-  const r = await db.from('sign_events').insert({ organization_id: s.organization_id, request_id: s.request_id, signer_id: s.id, kind, detail, ip: ipOf(request), user_agent: uaOf(request) })
+  const r = await db.from('sign_events').insert({ organization_id: s.organization_id, request_id: s.request_id, signer_id: s.id, kind, detail: { ...detail, via: s.via }, ip: ipOf(request), user_agent: uaOf(request) })
   if (r.error) throw new Error(r.error.message)
 }
 
@@ -277,8 +293,40 @@ async function loadSigner(db: SupabaseClient, token: unknown): Promise<SignerRow
   if (typeof token !== 'string' || !TOKEN.test(token)) return null
   const r = await db.from('sign_signers').select(SIGNER).eq('token_hash', await sha(token)).maybeSingle()
   if (r.error) throw new Error(r.error.message)
-  return r.data as unknown as SignerRow | null
+  return r.data ? { ...(r.data as unknown as SignerRow), via: 'link' } : null
 }
+
+/** A signed-in MyHome borrower's own document, or the reply to send instead. Checked on every call. */
+async function loadMyHomeSigner(db: SupabaseClient, request: Request, signerId: string): Promise<SignerRow | Response> {
+  const gone = () => reply(404, { error: 'This document is not available in MyHome.' })
+  const jwt = (request.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '')
+  const u = jwt ? (await db.auth.getUser(jwt)).data?.user : null
+  if (!u || u.app_metadata?.myhome !== true) return reply(401, { error: 'Please sign in to MyHome again.', state: 'signed_out' })
+  const account = await db.from('borrower_accounts').select('organization_id, contact_id, status').eq('user_id', u.id).maybeSingle()
+  if (account.error) throw new Error(account.error.message)
+  const a = account.data as { organization_id: string; contact_id: string; status: string } | null
+  if (!a || a.status === 'off') return reply(401, { error: 'Please sign in to MyHome again.', state: 'signed_out' })
+  if (!UUID.test(signerId)) return gone()
+  const found = await db.from('sign_signers').select(SIGNER).eq('id', signerId).eq('contact_id', a.contact_id).eq('organization_id', a.organization_id).maybeSingle()
+  if (found.error) throw new Error(found.error.message)
+  const s = found.data as unknown as SignerRow | null
+  if (!s || !s.request.show_in_myhome) return gone()
+  const [person, loan, on] = await Promise.all([
+    db.from('contacts').select('first_name, last_name, email').eq('id', a.contact_id).maybeSingle(),
+    db.from('loans').select('stage').eq('id', s.request.loan_id).maybeSingle(),
+    db.from('loan_borrowers').select('loan_id').eq('loan_id', s.request.loan_id).eq('contact_id', a.contact_id).maybeSingle(),
+  ])
+  for (const r of [person, loan, on]) if (r.error) throw new Error(r.error.message)
+  const p = person.data as { first_name: string; last_name: string | null; email: string | null } | null
+  if (!p || !on.data || viewFor((loan.data as { stage: string } | null)?.stage ?? 'lost') !== 'active') return gone()
+  // Both the email on file and the one they signed in with.
+  const name = `${p.first_name} ${p.last_name ?? ''}`
+  if (!isMyHomeSigner({ name, email: p.email }, s) || normEmail(u.email) !== s.email) return gone()
+  return { ...s, via: 'myhome' }
+}
+
+/** A MyHome session can't be used on the link, or the other way around. */
+const sessionHash = (s: SignerRow, session: string) => sha(s.via === 'myhome' ? `myhome:${session}` : session)
 
 const stateOf = (s: SignerRow) => linkState({ status: s.request.status, expiresAt: s.expires_at, signedAt: s.signed_at }, new Date())
 
@@ -315,7 +363,9 @@ async function view(db: SupabaseClient, s: SignerRow): Promise<SignView> {
 }
 
 async function signer(db: SupabaseClient, request: Request, body: Record<string, unknown>): Promise<Response> {
-  const s = await loadSigner(db, body.token)
+  const load = () => (typeof body.signerId === 'string' ? loadMyHomeSigner(db, request, body.signerId) : loadSigner(db, body.token))
+  const s = await load()
+  if (s instanceof Response) return s
   if (!s) return reply(404, { error: 'This link is not available.' })
   const state = stateOf(s)
   if (state === 'expired' || state === 'voided' || state === 'declined') return reply(410, { state, error: CLOSED_TEXT[state] })
@@ -334,12 +384,12 @@ async function signer(db: SupabaseClient, request: Request, body: Record<string,
       return reply(403, { error: "We couldn't verify that email." })
     }
     const session = random()
-    must(await db.from('sign_signers').update({ session_hash: await sha(session), session_expires_at: new Date(Date.now() + SESSION_HOURS * 3600_000).toISOString() }).eq('id', s.id).select('id'))
+    must(await db.from('sign_signers').update({ session_hash: await sessionHash(s, session), session_expires_at: new Date(Date.now() + SESSION_HOURS * 3600_000).toISOString() }).eq('id', s.id).select('id'))
     await event(db, s, 'email_ok', request)
     return reply(200, { session })
   }
 
-  const presented = typeof body.session === 'string' && TOKEN.test(body.session) ? await sha(body.session) : null
+  const presented = typeof body.session === 'string' && TOKEN.test(body.session) ? await sessionHash(s, body.session) : null
   if (!presented || presented !== s.session_hash || !s.session_expires_at || Date.parse(s.session_expires_at) <= Date.now()) return reply(401, { state: 'ask_email' })
 
   if (body.action === 'view') {
@@ -350,7 +400,10 @@ async function signer(db: SupabaseClient, request: Request, body: Record<string,
     // Everyone signed but the PDF didn't get made: try again now.
     if (state === 'signed') {
       try {
-        if (await finish(db, s.request_id)) return reply(200, await view(db, (await loadSigner(db, body.token))!))
+        if (await finish(db, s.request_id)) {
+          const now = await load()
+          if (now && !(now instanceof Response)) return reply(200, await view(db, now))
+        }
       } catch (e) {
         console.error('finish', (e as Error).message)
       }
@@ -371,7 +424,7 @@ async function signer(db: SupabaseClient, request: Request, body: Record<string,
   }
 
   if (body.action === 'decline') {
-    const r = await db.rpc('sign_decline', { p_signer: s.id, p_reason: typeof body.reason === 'string' ? body.reason : '', p_ip: ipOf(request), p_ua: uaOf(request) })
+    const r = await db.rpc('sign_decline', { p_signer: s.id, p_reason: typeof body.reason === 'string' ? body.reason : '', p_ip: ipOf(request), p_ua: uaOf(request), p_via: s.via })
     return r.error ? reply(400, { error: r.error.message }) : reply(200, { ok: true })
   }
 
@@ -387,7 +440,7 @@ async function signer(db: SupabaseClient, request: Request, body: Record<string,
     } catch {
       return reply(400, { error: 'Please sign again.' })
     }
-    const r = await db.rpc('sign_submit', { p_signer: s.id, p_signature: body.signature, p_initials: ini ? body.initials : null, p_how: body.how === 'typed' ? 'typed' : 'drawn', p_consent: CONSENT_VERSION, p_ip: ipOf(request), p_ua: uaOf(request) })
+    const r = await db.rpc('sign_submit', { p_signer: s.id, p_signature: body.signature, p_initials: ini ? body.initials : null, p_how: body.how === 'typed' ? 'typed' : 'drawn', p_consent: CONSENT_VERSION, p_ip: ipOf(request), p_ua: uaOf(request), p_via: s.via })
     if (r.error) return reply(400, { error: r.error.message })
     // Their signature is saved either way; a PDF that fails now is made on the next visit or from the file.
     if (r.data === true) {
@@ -402,7 +455,7 @@ async function signer(db: SupabaseClient, request: Request, body: Record<string,
   return reply(400, { error: 'Unknown action.' })
 }
 
-const TEAM = ['send', 'new_link', 'void', 'finish', 'file', 'purge']
+const TEAM = ['send', 'new_link', 'void', 'finish', 'file', 'show', 'purge']
 
 Deno.serve(async (request) => {
   if (request.method === 'OPTIONS') return new Response('ok', { headers: CORS })

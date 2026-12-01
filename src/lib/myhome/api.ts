@@ -3,9 +3,11 @@
 // code reaches the borrower only through Connor's GHL email.
 import type { EmailOtpType, SupabaseClient } from '@supabase/supabase-js'
 import { putSignedUpload, type PortalCall, type UploadReply } from '@/lib/api/documentUpload'
+import { callSign, type SignReply } from '@/lib/api/sign'
 import { createMyHomeClient, supabase } from '@/lib/supabase'
 import type { PortalView } from '../../../supabase/functions/document-upload/portal'
 import type { UploadItem, UploadLo } from '../../../supabase/functions/document-upload/rules'
+import type { MyHomeSignItem } from '../../../supabase/functions/sign/rules'
 import type { AskKind, AssetInput, GoalUpdateKind, MyHomeAssets, MyHomeBudget, MyHomeBudgetItem, MyHomeClosed, MyHomeMe, MyHomeNurture, StartGoal } from '../../../supabase/functions/myhome/rules'
 
 let client: SupabaseClient | null | undefined
@@ -65,6 +67,8 @@ export interface MyHomeFileView {
   items: UploadItem[]
   portal: PortalView
   lo: UploadLo
+  /** Documents to sign or download (signing in MyHome). */
+  sign: MyHomeSignItem[]
 }
 
 /** One open file's view. `opened` = the borrower just picked it (recorded once, not on every refresh). */
@@ -144,6 +148,15 @@ export const saveBudgetEntry = (v: { itemId: string | null; plannedOn: string | 
   call<{ id?: string }>({ action: 'budget_entry_save', ...v })
 
 export const removeBudgetEntry = (entryId: string) => call<{ id?: null }>({ action: 'budget_entry_remove', entryId })
+
+/** One document to sign, as the signed-in borrower. A preview changes and records nothing, so it stops here. */
+export const signCall =
+  (signerId: string) =>
+  async (body: Record<string, unknown>): Promise<SignReply> => {
+    if (previewLoan) return { status: 403, body: { error: 'This is a preview. The borrower opens and signs this in their own MyHome.' } }
+    const c = myHomeClient()
+    return c ? callSign({ ...body, signerId }, c) : { status: 0, body: { error: 'MyHome is not set up yet.' } }
+  }
 
 /** Uploads go through MyHome's own client, never the staff one. */
 export const putMyHomeUpload = (path: string, token: string, file: File) => {

@@ -70,13 +70,13 @@
 
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2.118.0'
 import { myHomeItems, type MyHomeItem } from './items.ts'
-import { ASK_KINDS, ASSET_CATEGORIES, BUDGET_SCHEDULE_VALUES, START_GOALS, CODE_LENGTH, GOAL_UPDATE_KINDS, INVITE_TOKEN, LINK_GONE, LOCKED, NOT_OPEN, NOT_SIGNED_IN, NOT_YOURS, NO_MATCH, STAFF_EMAIL, TURNED_OFF, areaForCounty, cleanCode, countyName, emailLooksValid, fileLabel, isLocked, loanLine, normEmail, orderFiles, pickAccount, sameCode, viewFor, zillowUrl, type AccountMatch, type AccountStatus, type AskKind, type AssetCategory, type BudgetSchedule, type StartGoal, type MyHomeAssets, type MyHomeBudget, type GoalUpdateKind, type MyHomeClosed, type MyHomeFile, type MyHomeGoal, type MyHomeLo, type MyHomeMe, type MyHomeNurture, type MyHomeView } from './rules.ts'
+import { ASK_KINDS, ASSET_CATEGORIES, BUDGET_SCHEDULE_VALUES, START_GOALS, CODE_LENGTH, GOAL_UPDATE_KINDS, INVITE_TOKEN, LINK_GONE, LOCKED, NOT_OPEN, NOT_SIGNED_IN, NOT_YOURS, NO_MATCH, STAFF_EMAIL, TURNED_OFF, areaForCounty, cleanCode, countyName, emailLooksValid, fileLabel, isLocked, loanLine, normEmail, orderFiles, pickAccount, sameCode, viewFor, zillowUrl, type AccountMatch, type AccountStatus, type AskKind, type AssetCategory, type BudgetSchedule, type StartGoal, type MyHomeAssets, type MyHomeBudget, type GoalUpdateKind, type MyHomeClosed, type MyHomeFile, type MyHomeGoal, type MyHomeLo, type MyHomeMe, type MyHomeMilestone, type MyHomeNurture, type MyHomePlan, type MyHomeView } from './rules.ts'
 import { groupByHome, homeRequestProblem, portalStep, stepMessage, type HomeRequestInput, type PortalDoc, type PortalMilestone, type PortalStage, type PortalView, type RequestStatus } from '../document-upload/portal.ts'
+import { isMyHomeSigner, linkState, type MyHomeSignItem, type SignStatus } from '../sign/rules.ts'
 import { cleanAnswers, infoFor, type InfoAnswers, type InfoQuestion } from '../document-upload/info.ts'
 import { canUpload, fileProblem, safeFileName, type UploadItem } from '../document-upload/rules.ts'
 import { STEPS, blankAnswers, withPurpose } from '../apply/form.ts'
 import { pricingStale, refiSavings, valueNow, type RefiBenchmarkRow } from './refi.ts'
-import type { MyHomeMilestone, MyHomePlan } from './rules.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -94,6 +94,8 @@ interface AccountRow {
   contact_id: string
   user_id: string | null
   status: AccountStatus
+  /** The email they signed in with (none in a preview). */
+  email?: string
   /** A team member's read-only preview: nothing is recorded. */
   preview?: boolean
 }
@@ -231,7 +233,7 @@ async function signedIn(db: SupabaseClient, request: Request): Promise<AccountRo
   const account = a.data as AccountRow | null
   if (!account) return reply(401, { error: NOT_SIGNED_IN })
   if (account.status === 'off') return reply(403, { error: TURNED_OFF, state: 'off' })
-  return account
+  return { ...account, email: user.email ?? '' }
 }
 
 interface LoanRow {
@@ -358,6 +360,29 @@ async function portalView(db: SupabaseClient, account: AccountRow, l: OpenFile):
   }
 }
 
+/**
+ * Documents to sign on this file that are theirs and switched on for MyHome
+ * (docs/plans/myhome-signing.md). Only the list: the sign function opens them
+ * and checks all of this again. An expired, declined or turned-off one is left out.
+ */
+async function signItems(db: SupabaseClient, account: AccountRow, l: OpenFile): Promise<MyHomeSignItem[]> {
+  const [person, rows] = await Promise.all([
+    db.from('contacts').select('first_name, last_name, email').eq('id', account.contact_id).single(),
+    db.from('sign_signers').select('id, name, email, expires_at, signed_at, request:sign_requests!sign_signers_request_id_fkey!inner ( title, status, loan_id, show_in_myhome, created_at )').eq('contact_id', account.contact_id).eq('request.loan_id', l.id).eq('request.show_in_myhome', true),
+  ])
+  if (person.error) throw new Error(person.error.message)
+  if (rows.error) throw new Error(rows.error.message)
+  const p = person.data as { first_name: string; last_name: string | null; email: string | null }
+  type Row = { id: string; name: string; email: string; expires_at: string; signed_at: string | null; request: { title: string; status: SignStatus; created_at: string } }
+  return (rows.data as unknown as Row[])
+    .sort((a, b) => b.request.created_at.localeCompare(a.request.created_at))
+    .flatMap((s): MyHomeSignItem[] => {
+      if (!isMyHomeSigner({ name: `${p.first_name} ${p.last_name ?? ''}`, email: p.email }, s) || (account.email !== undefined && normEmail(account.email) !== s.email)) return []
+      const state = linkState({ status: s.request.status, expiresAt: s.expires_at, signedAt: s.signed_at }, new Date())
+      return state === 'open' || state === 'signed' || state === 'completed' ? [{ signerId: s.id, title: s.request.title, state }] : []
+    })
+}
+
 async function fileView(db: SupabaseClient, account: AccountRow, l: OpenFile, opened: boolean) {
   const items = await itemsOf(db, account, l)
   const docs = items.length ? await db.from('loan_documents').select('document_request_id, file_name, created_at').in('document_request_id', items.map((i) => i.id)).order('created_at') : { data: [] }
@@ -373,8 +398,8 @@ async function fileView(db: SupabaseClient, account: AccountRow, l: OpenFile, op
     files: files.filter((f) => f.document_request_id === i.id).map((f) => ({ name: f.file_name, uploadedAt: f.created_at })),
     ...infoFor(i, account.contact_id),
   }))
-  const [portal, lo] = await Promise.all([portalView(db, account, l), loCard(db, l.organization_id, l.assigned_lo_id)])
-  return { items: out, portal, lo }
+  const [portal, lo, sign] = await Promise.all([portalView(db, account, l), loCard(db, l.organization_id, l.assigned_lo_id), signItems(db, account, l)])
+  return { items: out, portal, lo, sign }
 }
 
 async function pdf(db: SupabaseClient, account: AccountRow, l: OpenFile, documentId: unknown): Promise<Response> {

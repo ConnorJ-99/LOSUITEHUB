@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
-import { Input, confirmAction } from '@/components/shared'
+import { Input, ToggleChip, confirmAction } from '@/components/shared'
 import { useShareRecipients } from '@/lib/api/estimateShares'
 import { openSignFile, useSignAction, useSignRequests, type SignRequest } from '@/lib/api/sign'
 import type { LoanProfile } from '@/lib/api/types'
-import { normEmail, type SignStatus } from '../../../supabase/functions/sign/rules'
+import { isMyHomeSigner, normEmail, type SignStatus } from '../../../supabase/functions/sign/rules'
 import { SignLinkRow, type NewSignLink } from './SignLinks'
 
 const STATUS: Record<SignStatus, { label: string; className: string }> = {
@@ -67,6 +67,7 @@ function RequestRow({ r, loan }: { r: SignRequest; loan: LoanProfile }) {
             Make the signed PDF
           </Button>
         )}
+        {r.status === 'sent' && !allIn && r.signers.some((p) => p.contactId) && <ToggleChip label="In MyHome" pressed={r.showInMyhome} disabled={act.isPending} onChange={(on) => act.mutate({ action: 'show', requestId: r.id, on }, { onError: fail })} />}
         {r.status === 'sent' && !allIn && (
           <Button
             size="xs"
@@ -78,6 +79,7 @@ function RequestRow({ r, loan }: { r: SignRequest; loan: LoanProfile }) {
           </Button>
         )}
       </div>
+      {r.status === 'sent' && r.showInMyhome && people.data && !r.signers.some((p) => people.data.some((b) => b.contactId === p.contactId && isMyHomeSigner(b, p))) && <p className="text-xs text-amber-800">Nobody sees this in MyHome: no signer's name and email match a borrower on the file. Their links still work.</p>}
       <ul className="space-y-1">
         {r.signers.map((p) => (
           <li key={p.id} className="text-xs">
@@ -85,7 +87,7 @@ function RequestRow({ r, loan }: { r: SignRequest; loan: LoanProfile }) {
               <span className="font-medium">{p.name}</span>
               <span className="text-muted-foreground">
                 {p.email} ·{' '}
-                {p.signedAt ? `signed ${day(p.signedAt)}` : p.declinedAt ? `declined ${day(p.declinedAt)}${p.declineReason ? `: ${p.declineReason}` : ''}` : r.status !== 'sent' ? 'not signed' : Date.parse(p.expiresAt) <= Date.now() ? 'link expired' : p.viewedAt ? `opened ${day(p.viewedAt)}, not signed yet` : `not opened yet · link works until ${day(p.expiresAt)}`}
+                {p.signedAt ? `signed ${day(p.signedAt)}${p.signedVia === 'myhome' ? ' in MyHome' : ''}` : p.declinedAt ? `declined ${day(p.declinedAt)}${p.declineReason ? `: ${p.declineReason}` : ''}` : r.status !== 'sent' ? 'not signed' : Date.parse(p.expiresAt) <= Date.now() ? 'link expired' : p.viewedAt ? `opened ${day(p.viewedAt)}, not signed yet` : `not opened yet · link works until ${day(p.expiresAt)}`}
               </span>
               {r.status === 'sent' && !p.signedAt && (
                 <button

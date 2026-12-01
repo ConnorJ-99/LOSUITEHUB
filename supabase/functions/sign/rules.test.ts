@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { FIELD_SIZE, MAX_SIGN_BYTES, linkState, pdfProblem, pngOf, signMessages, signUrl, signersProblem, centralDate, type SignBox, type SignerInput } from './rules'
+import { FIELD_SIZE, MAX_SIGN_BYTES, isMyHomeSigner, linkState, pdfProblem, pngOf, signMessages, signUrl, signersProblem, centralDate, type SignBox, type SignerInput } from './rules'
 
 const box = (over: Partial<SignBox> = {}): SignBox => ({ kind: 'signature', page: 1, x: 0.1, y: 0.1, ...FIELD_SIZE.signature, ...over })
 const pat = (over: Partial<SignerInput> = {}): SignerInput => ({ name: 'Pat TEST', email: 'pat@example.com', contactId: null, fields: [box()], ...over })
@@ -62,4 +62,18 @@ describe('a link', () => {
     for (const t of [m.text, m.email]) expect(t.split('https://x/sign/ab')).toHaveLength(2)
   })
   it('dates are Central', () => expect(centralDate('2026-12-01T03:00:00Z')).toBe('11/30/2026'))
+})
+
+describe('whose document it is in MyHome', () => {
+  const pat = { name: 'José Núñez', email: 'Pat@Example.com ' }
+  it('the same email and their name, however it was typed', () => {
+    expect(isMyHomeSigner(pat, { name: 'JOSE A. NUNEZ Jr.', email: 'pat@example.com' })).toBe(true)
+    expect(isMyHomeSigner({ name: 'Mary Ann Lee', email: 'm@e.co' }, { name: 'Lee, Mary Ann', email: 'm@e.co' })).toBe(true)
+  })
+  it('not another email, and not someone else who shares it', () => {
+    expect(isMyHomeSigner(pat, { name: 'José Núñez', email: 'other@example.com' })).toBe(false)
+    expect(isMyHomeSigner(pat, { name: 'Ana Núñez', email: 'pat@example.com' })).toBe(false)
+    expect(isMyHomeSigner({ ...pat, email: null }, { name: 'José Núñez', email: '' })).toBe(false)
+    expect(isMyHomeSigner({ name: ' ', email: 'a@b.co' }, { name: 'Ana', email: 'a@b.co' })).toBe(false)
+  })
 })

@@ -42,11 +42,11 @@ export const FIELD_LABEL: Record<FieldKind, string> = { signature: 'Signature', 
  * signature; change it whenever a word changes. Subject to Connor's
  * compliance review.
  */
-export const CONSENT_VERSION = 'sign-consent-1'
+export const CONSENT_VERSION = 'sign-consent-2'
 export const CONSENT_TEXT = [
   'You are being asked to sign this document electronically. Your electronic signature has the same effect as signing on paper.',
   'You can ask for a paper copy at no cost, or choose to sign on paper instead, by contacting your loan officer before you sign. You can also decline here.',
-  'To sign and keep a copy you need a device with internet access, a current web browser, a way to open PDF files, and the email address this was sent to. If your email changes, tell your loan officer.',
+  'To sign and keep a copy you need a device with internet access, a current web browser, a way to open PDF files, and the email address your loan officer has for you. If your email changes, tell your loan officer.',
   'You can change your mind about signing electronically at any time before you finish by closing this page or declining. This agreement covers only this document.',
 ]
 export const CONSENT_AGREE = 'I agree to sign this document electronically, and I can open and read it here.'
@@ -116,6 +116,36 @@ export const CLOSED_TEXT: Record<'declined' | 'voided' | 'expired', string> = {
   declined: 'This document was declined, so it can no longer be signed.',
   voided: 'This document is no longer out for signature.',
   expired: 'This link has expired. Ask your loan officer for a new one.',
+}
+
+/** How someone got to the document: their private link, or signed in to MyHome. */
+export type SignVia = 'link' | 'myhome'
+
+/** The certificate's words for it. */
+export const VIA_TEXT: Record<SignVia, string> = {
+  link: 'Opened through their private link after confirming this email address',
+  myhome: 'Signed in to their MyHome account (email and MyHome code), then confirmed this email address again',
+}
+
+const words = (name: string) => name.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').split(/[^\p{L}\p{N}]+/u).filter(Boolean)
+
+/**
+ * Is this signer the MyHome person? The email typed for them must be their
+ * MyHome email, and the name typed must have their name in it: two people on a
+ * file can share an email, and neither sees the other's documents.
+ */
+export function isMyHomeSigner(person: { name: string; email: string | null }, signer: { name: string; email: string }): boolean {
+  const email = normEmail(person.email)
+  const mine = words(person.name)
+  const typed = words(signer.name)
+  return !!email && email === normEmail(signer.email) && mine.length > 0 && mine.every((w) => typed.includes(w))
+}
+
+/** A document to sign (or download) in MyHome. */
+export interface MyHomeSignItem {
+  signerId: string
+  title: string
+  state: 'open' | 'signed' | 'completed'
 }
 
 export const signUrl = (origin: string, token: string) => `${origin.replace(/\/$/, '')}/sign/${token}`

@@ -1,4 +1,4 @@
-# Signing in MyHome (plan, 2026-11-30; not built, waiting on Connor)
+# Signing in MyHome (plan, 2026-11-30; built and live 2026-11-30)
 
 Today a signer opens `/sign/{token}` and confirms their email. This adds a
 "Documents to sign" section to MyHome for a signed-in borrower.
@@ -21,4 +21,6 @@ locked once signed. Functions: `myhome` and `sign` redeploy. No new table or lib
 How sure we are who signed: anyone who can open the contact in GoHighLevel can
 see the borrower's MyHome code (MPS HQ's own logins can't read it), and the
 code doesn't change, so a MyHome sign-in by itself proves less than it looks.
-Recommended: ask for the typed email again before signing there, and record it.
+Connor chose: they type their email again before signing there (recorded), no one-time code.
+
+Also, as built: the typed name must match the borrower too (two people can share an email), and the switch can be changed under Signatures while the document is out.

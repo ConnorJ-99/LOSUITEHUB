@@ -169,6 +169,6 @@ export async function sealPdf(lib: any, source: Uint8Array, v: SealInput): Promi
   write('What happened', { size: 11, f: bold, gap: 2 })
   for (const e of v.events) write(e, { size: 8 })
   y -= 8
-  write('Each person signed through their own private link after confirming the email address shown above and agreeing to sign electronically. Times are US Central.', { size: 8, color: grey })
+  write('Each person signed after opening the document the way listed with their name above and agreeing to sign electronically. Times are US Central.', { size: 8, color: grey })
   return pdf.save({ useObjectStreams: false })
 }

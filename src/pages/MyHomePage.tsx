@@ -22,9 +22,11 @@ import { todayIso } from '@/lib/dates'
 import { formatCurrency } from '@/lib/format'
 import { askLo, closedDocumentUrl, fetchClosed, fetchFile, fetchMe, fileCall, hasSession, putMyHomeUpload, recordExtraPayment, removeExtraPayment, setMyHomePreview, signIn, signOut, type MyHomeFileView } from '@/lib/myhome/api'
 import { isSupabaseConfigured } from '@/lib/supabase'
+import type { MyHomeSignItem } from '../../supabase/functions/sign/rules'
 import { CODE_LENGTH, INVITE_TOKEN, cleanCode, emailLooksValid, type MyHomeClosed, type MyHomeMe } from '../../supabase/functions/myhome/rules'
 import { Items, LoCard } from './PublicUploadPage'
 import { MyAssetsSection } from './MyHomeAssets'
+import { DocumentsToSign, SignInMyHome } from './MyHomeSign'
 import { MyBudget } from './MyHomeBudget'
 import { HomeOptions } from './MyHomeOptions'
 import { NurtureFile } from './MyHomeGoals'
@@ -223,11 +225,12 @@ type FileScreen = { kind: 'loading' } | { kind: 'error'; message: string } | { k
  */
 function OpenFile({ loanId, onGone, onSignedOut }: { loanId: string; onGone: () => void; onSignedOut: () => void }) {
   const [screen, setScreen] = useState<FileScreen>({ kind: 'loading' })
+  const [signing, setSigning] = useState<MyHomeSignItem | null>(null)
   const call = fileCall(loanId)
 
   const load = async (opened: boolean) => {
     const r = await fetchFile(loanId, opened)
-    if (r.status === 200 && r.body.items && r.body.portal && r.body.lo) return setScreen({ kind: 'open', view: { items: r.body.items, portal: r.body.portal, lo: r.body.lo } })
+    if (r.status === 200 && r.body.items && r.body.portal && r.body.lo) return setScreen({ kind: 'open', view: { items: r.body.items, portal: r.body.portal, lo: r.body.lo, sign: r.body.sign ?? [] } })
     if (r.status === 401) return onSignedOut()
     if (r.status === 403 || r.status === 404 || r.status === 409) return onGone()
     setScreen({ kind: 'error', message: r.body.error ?? 'Your loan could not load. Try again.' })
@@ -259,9 +262,21 @@ function OpenFile({ loanId, onGone, onSignedOut }: { loanId: string; onGone: () 
       </section>
     )
   const { view } = screen
+  if (signing)
+    return (
+      <SignInMyHome
+        item={signing}
+        onBack={() => {
+          setSigning(null)
+          void load(false)
+        }}
+        onSignedOut={onSignedOut}
+      />
+    )
   return (
     <>
       <PortalHeader view={view.portal} />
+      <DocumentsToSign items={view.sign} onOpen={setSigning} />
       <Items call={call} put={putMyHomeUpload} items={view.items} portal onChanged={() => void load(false)} onExpired={gone} />
       <LettersAndHomes view={view.portal} call={call} onChanged={() => void load(false)} onExpired={gone} />
       <LoCard lo={view.lo} />

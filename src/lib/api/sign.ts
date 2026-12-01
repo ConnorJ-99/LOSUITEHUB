@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import type { SupabaseClient } from '@supabase/supabase-js'
 import { signMessages, type LinkState, type SignerInput, type SignStatus, type SignView } from '../../../supabase/functions/sign/rules'
 import { db, keys, unwrap } from './client'
 import { openDocument } from './documents'
@@ -10,7 +11,7 @@ export interface SignReply {
   status: number
   body: {
     error?: string
-    state?: LinkState | 'ask_email'
+    state?: LinkState | 'ask_email' | 'signed_out'
     session?: string
     from?: SignView['from']
     id?: string
@@ -22,8 +23,8 @@ export interface SignReply {
 }
 
 /** Calls the sign function, as the team (signed in) or a signer (their link). */
-export async function callSign(body: Record<string, unknown>): Promise<SignReply> {
-  const { data, error } = await db().functions.invoke('sign', { body })
+export async function callSign(body: Record<string, unknown>, client: SupabaseClient = db()): Promise<SignReply> {
+  const { data, error } = await client.functions.invoke('sign', { body })
   if (!error) return { status: 200, body: (data ?? {}) as SignReply['body'] }
   const ctx = (error as { context?: Response }).context
   if (ctx && typeof ctx.json === 'function') return { status: ctx.status, body: ((await ctx.json().catch(() => null)) ?? {}) as SignReply['body'] }
@@ -41,9 +42,11 @@ export interface SignRequest {
   title: string
   status: SignStatus
   conditionId: string | null
+  /** Also in the signer's MyHome. */
+  showInMyhome: boolean
   createdAt: string
   closedAt: string | null
-  signers: { id: string; contactId: string | null; name: string; email: string; expiresAt: string; viewedAt: string | null; signedAt: string | null; declinedAt: string | null; declineReason: string | null }[]
+  signers: { id: string; contactId: string | null; name: string; email: string; expiresAt: string; viewedAt: string | null; signedAt: string | null; signedVia: string | null; declinedAt: string | null; declineReason: string | null }[]
 }
 
 const listKey = (loanId: string) => ['signRequests', loanId] as const
@@ -57,22 +60,23 @@ export function useSignRequests(loanId: string) {
     queryFn: async (): Promise<SignRequest[] | null> => {
       const r = await db()
         .from('sign_requests')
-        .select('id, title, status, condition_id, created_at, closed_at, signers:sign_signers!sign_signers_request_id_fkey ( id, contact_id, name, email, position, expires_at, first_viewed_at, signed_at, declined_at, decline_reason )')
+        .select('id, title, status, condition_id, show_in_myhome, created_at, closed_at, signers:sign_signers!sign_signers_request_id_fkey ( id, contact_id, name, email, position, expires_at, first_viewed_at, signed_at, signed_via, declined_at, decline_reason )')
         .eq('loan_id', loanId)
         .order('created_at', { ascending: false })
       if (r.error) {
         if (r.error.code === '42P01' || r.error.code === 'PGRST205') return null
         throw new Error(r.error.message)
       }
-      type Row = { id: string; title: string; status: SignStatus; condition_id: string | null; created_at: string; closed_at: string | null; signers: { id: string; contact_id: string | null; name: string; email: string; position: number; expires_at: string; first_viewed_at: string | null; signed_at: string | null; declined_at: string | null; decline_reason: string | null }[] }
+      type Row = { id: string; title: string; status: SignStatus; condition_id: string | null; show_in_myhome: boolean; created_at: string; closed_at: string | null; signers: { id: string; contact_id: string | null; name: string; email: string; position: number; expires_at: string; first_viewed_at: string | null; signed_at: string | null; signed_via: string | null; declined_at: string | null; decline_reason: string | null }[] }
       return (r.data as unknown as Row[]).map((q) => ({
         id: q.id,
         title: q.title,
         status: q.status,
         conditionId: q.condition_id,
+        showInMyhome: q.show_in_myhome,
         createdAt: q.created_at,
         closedAt: q.closed_at,
-        signers: [...q.signers].sort((a, b) => a.position - b.position).map((s) => ({ id: s.id, contactId: s.contact_id, name: s.name, email: s.email, expiresAt: s.expires_at, viewedAt: s.first_viewed_at, signedAt: s.signed_at, declinedAt: s.declined_at, declineReason: s.decline_reason })),
+        signers: [...q.signers].sort((a, b) => a.position - b.position).map((s) => ({ id: s.id, contactId: s.contact_id, name: s.name, email: s.email, expiresAt: s.expires_at, viewedAt: s.first_viewed_at, signedAt: s.signed_at, signedVia: s.signed_via, declinedAt: s.declined_at, declineReason: s.decline_reason })),
       }))
     },
   })
@@ -91,6 +95,7 @@ export interface SendToSign {
   title: string
   kind: 'upload' | 'letter'
   signers: SignerInput[]
+  showInMyhome: boolean
 }
 
 /** Freezes the document and makes each person's link (shown once; only its hash is kept). */
@@ -108,7 +113,7 @@ export function useSendToSign(loanId: string) {
 export function useSignAction(loanId: string) {
   const refresh = useRefresh(loanId)
   return useMutation({
-    mutationFn: (v: { action: 'void' | 'finish'; requestId: string } | { action: 'new_link'; signerId: string; name: string; email: string }) => ask(v),
+    mutationFn: (v: { action: 'void' | 'finish'; requestId: string } | { action: 'show'; requestId: string; on: boolean } | { action: 'new_link'; signerId: string; name: string; email: string }) => ask(v),
     onSettled: refresh,
   })
 }

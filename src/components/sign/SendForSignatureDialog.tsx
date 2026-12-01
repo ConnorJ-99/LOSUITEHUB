@@ -12,7 +12,7 @@ import type { LoanProfile } from '@/lib/api/types'
 import type { Condition } from '@/lib/loanfile/conditions'
 import { makeLetter } from '@/lib/sign/letter'
 import { looksPrivate } from '../../../supabase/functions/document-upload/info'
-import { FIELD_LABEL, FIELD_SIZE, MAX_PAGES, MAX_SIGNERS, emailOk, normEmail, pdfProblem, signersProblem, type FieldKind, type SignBox } from '../../../supabase/functions/sign/rules'
+import { FIELD_LABEL, FIELD_SIZE, MAX_PAGES, MAX_SIGNERS, emailOk, isMyHomeSigner, normEmail, pdfProblem, signersProblem, type FieldKind, type SignBox } from '../../../supabase/functions/sign/rules'
 import { PdfPages } from './PdfPages'
 import { SignLinkRow, type NewSignLink } from './SignLinks'
 
@@ -48,6 +48,7 @@ export function SendForSignatureDialog({ loan, condition = null, onClose }: { lo
   const [boxes, setBoxes] = useState<Placed[]>([])
   const [who, setWho] = useState(0)
   const [tool, setTool] = useState<FieldKind>('signature')
+  const [inMyHome, setInMyHome] = useState(false)
   const [busy, setBusy] = useState(false)
   const [links, setLinks] = useState<NewSignLink[]>([])
   // Saved to Documents already (a retry doesn't save it twice).
@@ -63,6 +64,7 @@ export function SendForSignatureDialog({ loan, condition = null, onClose }: { lo
     if (s !== 'letter' && title === 'Letter of explanation') setTitle('')
     if (s === 'letter' && !title.trim()) setTitle('Letter of explanation')
   }
+  const canMyHome = signers.filter((p) => borrowers.some((b) => b.contactId === p.contactId && isMyHomeSigner(b, p)))
   const problem =
     !title.trim() ? 'Give the document a name.'
     : source === 'letter' && !body.trim() ? 'Type the letter.'
@@ -123,7 +125,7 @@ export function SendForSignatureDialog({ loan, condition = null, onClose }: { lo
         if (!id) throw new Error('The document could not be saved. Try again.')
         saved.current = { bytes: bytes!, id }
       }
-      const r = await send.mutateAsync({ documentId: id, conditionId: condition?.id ?? null, title: title.trim(), kind: source === 'letter' ? 'letter' : 'upload', signers: list })
+      const r = await send.mutateAsync({ documentId: id, conditionId: condition?.id ?? null, title: title.trim(), kind: source === 'letter' ? 'letter' : 'upload', signers: list, showInMyhome: inMyHome && canMyHome.length > 0 })
       setLinks(r.links.map((l, i) => ({ name: list[i].name, email: list[i].email, contactId: list[i].contactId, token: l.token })))
       setStep('links')
     } catch (e) {
@@ -197,6 +199,16 @@ export function SendForSignatureDialog({ loan, condition = null, onClose }: { lo
                 </div>
               )}
             </div>
+            {signers.some((p) => p.contactId) && (
+              <div className="space-y-1">
+                <ToggleChip label="Also show in MyHome" pressed={inMyHome && canMyHome.length > 0} disabled={!canMyHome.length} onChange={setInMyHome} />
+                <p className="text-xs text-muted-foreground">
+                  {canMyHome.length
+                    ? `${canMyHome.map((p) => p.name.trim()).join(' and ')} can sign it there once signed in to MyHome. ${canMyHome.length < signers.length ? 'Everyone else signs through their link.' : 'Their link works too.'}`
+                    : "MyHome needs a borrower whose name and email here match the file."}
+                </p>
+              </div>
+            )}
           </div>
         )}
 
