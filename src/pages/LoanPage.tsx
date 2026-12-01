@@ -57,6 +57,7 @@ import { TasksCard } from '@/components/profile/TasksCard'
 import { PropertiesTab } from '@/components/profile/PropertiesTab'
 import { FEATURES } from '@/lib/features'
 import { IncomeTab } from '@/components/income/IncomeTab'
+import { AchievementStrip, LoanDatesCard } from '@/components/loanfile/LoanDates'
 import { TeamMemberDialog } from '@/components/partners/TeamMemberDialog'
 import { UrlaTab } from '@/components/urla/UrlaTab'
 import { useLoanFile, useSaveTeamMember, useSetLoanOfficer, useStepTemplates, type TeamRole } from '@/lib/api/loanfile'
@@ -501,12 +502,14 @@ function LoanFileWorkspace({ loan }: { loan: LoanProfile }) {
               {closedFile && (
                 <>
                   <ClosedLoanCard loan={loan} />
+                  {workflow && file.data && <LoanDatesCard loan={loan} workflow={workflow} file={file.data} />}
                   <TasksCard loanId={loan.id} organizationId={loan.organizationId} />
                 </>
               )}
               {nurtureFile && app.data && properties.data && (
                 <NurtureOverview loan={loan} app={app.data} properties={properties.data} realtor={file.data?.team.find((r) => r.role === 'buyer_agent')?.name ?? null} onGoToTab={goTo} />
               )}
+              {!closedFile && !nurtureFile && loan.stage !== 'lost' && workflow && file.data && <AchievementStrip loan={loan} workflow={workflow} file={file.data} onOpen={() => setSearchParams({ tab: 'loaninfo', part: 'dates' }, { replace: true })} />}
               {!closedFile && !nurtureFile && (workflow ? (
                 <WorkflowPanel workflow={workflow} loanId={loan.id} organizationId={loan.organizationId} days={days} onOpenSection={goTo} onCompleteFields={() => setCompleting(true)} />
               ) : templates.isError || file.isError ? (
@@ -523,6 +526,7 @@ function LoanFileWorkspace({ loan }: { loan: LoanProfile }) {
               loan={loan}
               onGoToTab={goTo}
               part={LOAN_INFO_PARTS.find((p) => p.id === searchParams.get('part'))?.id ?? 'loan'}
+              dates={workflow && file.data ? <LoanDatesCard loan={loan} workflow={workflow} file={file.data} onMarkClosed={fileRole.manageFile && loan.stage !== 'lost' ? () => void requestChange({ id: loan.id, stage: loan.stage, borrowerName: name }, 'closed') : undefined} /> : null}
               onPart={(p: LoanInfoPart) => setSearchParams(p === 'loan' ? { tab: 'loaninfo' } : { tab: 'loaninfo', part: p }, { replace: true })}
             />
           )}

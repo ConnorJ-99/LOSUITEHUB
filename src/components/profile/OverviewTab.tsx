@@ -289,7 +289,7 @@ export function OverviewCards({ loan }: { loan: LoanProfile }) {
  * and one Save bar, shown in three parts: the loan, its dates, and the
  * contacts with the title company and insurance agent.
  */
-export function LoanInfoTab({ loan, onGoToTab, part, onPart }: { loan: LoanProfile; onGoToTab: (tab: 'notes' | 'properties' | 'estimates') => void; part: LoanInfoPart; onPart: (p: LoanInfoPart) => void }) {
+export function LoanInfoTab({ loan, onGoToTab, part, onPart, dates }: { /** The deadlines and achievements, under the dates form. */ dates?: React.ReactNode; loan: LoanProfile; onGoToTab: (tab: 'notes' | 'properties' | 'estimates') => void; part: LoanInfoPart; onPart: (p: LoanInfoPart) => void }) {
   const properties = useProperties(loan.id)
   const estimates = useEstimates(loan.id)
   const activeEstimates = (estimates.data ?? []).filter((e) => !e.archivedAt)
@@ -614,18 +614,22 @@ export function LoanInfoTab({ loan, onGoToTab, part, onPart }: { loan: LoanProfi
           )}
 
           {part === 'dates' && (
-            <Card title="Dates" description={purpose === 'purchase' ? 'The closing date is the same one as on the Contract tab.' : undefined}>
+            <Card title="Dates" description={purpose === 'purchase' ? 'These are the same dates as on the Contract tab.' : undefined}>
               <FormGrid>
                 <DateInput label="Closing date" value={form.closingDate} onChange={set('closingDate')} span={2} />
                 {purpose === 'purchase' && (
                   <>
                     <DateInput label="Contract date" value={form.contractDate} onChange={set('contractDate')} span={2} />
                     <DateInput label="Option period ends" value={form.optionEndDate} onChange={set('optionEndDate')} span={2} />
+                    <DateInput label="Survey deadline" value={form.surveyDeadline} onChange={set('surveyDeadline')} span={2} />
+                    <DateInput label="Financing approval deadline" value={form.financingDeadline} onChange={set('financingDeadline')} span={2} />
                   </>
                 )}
               </FormGrid>
             </Card>
           )}
+
+          {part === 'dates' && dates}
 
           {part === 'contacts' && (
             <>

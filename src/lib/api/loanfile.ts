@@ -137,6 +137,28 @@ export function useMarkStep(loanId: string, organizationId: string) {
 }
 
 /**
+ * Records the day a step happened, or corrects it: the step and its milestone
+ * get the same date. A milestone that wasn't recorded yet moves the file's
+ * stage forward in the database, like marking the step done.
+ */
+export function useSetStepDate(loanId: string, organizationId: string) {
+  const invalidate = useInvalidateFile(loanId)
+  return useMutation({
+    mutationFn: async ({ step, on }: { step: StepTemplate; on: string }) => {
+      unwrap(
+        await db()
+          .from('loan_steps')
+          .upsert({ loan_id: loanId, organization_id: organizationId, step_key: step.key, status: 'done', done_on: on }, { onConflict: 'loan_id,step_key' })
+          .select('step_key'),
+      )
+      if (!step.milestone) return
+      unwrap(await db().from('loan_milestones').upsert({ loan_id: loanId, organization_id: organizationId, milestone: step.milestone, reached_on: on }, { onConflict: 'loan_id,milestone' }).select('milestone'))
+    },
+    onSettled: invalidate,
+  })
+}
+
+/**
  * Assigns (or clears, with null) one team role on a file: a company user or an
  * outside contact. The database links an outside contact to their saved
  * partner by email or phone (or the one picked), or adds them as a partner.
