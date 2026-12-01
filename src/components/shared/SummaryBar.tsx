@@ -20,7 +20,7 @@ export function SummaryBar({ items, action, className }: SummaryBarProps) {
   return (
     <div
       className={cn(
-        'sticky bottom-0 z-10 -mx-4 mt-6 border-t bg-card/95 px-4 py-3 backdrop-blur md:-mx-6 md:px-6',
+        'sticky bottom-0 z-10 -mx-4 mt-3 border-t bg-card/95 px-4 py-1.5 backdrop-blur',
         className,
       )}
     >

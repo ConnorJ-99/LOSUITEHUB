@@ -125,7 +125,7 @@ function ScrollRow({ children }: { children: ReactNode }) {
           </Button>
         </div>
       )}
-      <div ref={ref} onScroll={update} className="-mx-4 flex snap-x scroll-px-4 gap-3 overflow-x-auto px-4 pb-4 md:-mx-6 md:scroll-px-6 md:px-6">
+      <div ref={ref} onScroll={update} className="-mx-4 flex snap-x scroll-px-4 gap-3 overflow-x-auto px-4 pb-4 md:-mx-5 md:scroll-px-5 md:px-5">
         {children}
       </div>
     </>

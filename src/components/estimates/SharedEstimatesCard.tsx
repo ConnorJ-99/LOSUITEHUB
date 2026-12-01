@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Card, confirmAction } from '@/components/shared'
@@ -14,7 +15,8 @@ const STATUS: Record<ShareStatus, { label: string; className: string }> = {
 }
 
 /** The file's shared estimates links: who, when, opened, picked, expiry; Revoke and Copy link. */
-export function SharedEstimatesCard({ loanId, readOnly }: { loanId: string; readOnly: boolean }) {
+export function SharedEstimatesCard({ loanId, readOnly, folded }: { loanId: string; readOnly: boolean; folded?: boolean }) {
+  const [open, setOpen] = useState(false)
   const shares = useEstimateShares(loanId)
   const revoke = useRevokeShare(loanId)
   if (!shares.data?.length) return null
@@ -32,10 +34,25 @@ export function SharedEstimatesCard({ loanId, readOnly }: { loanId: string; read
     revoke.mutate(s.id, { onSuccess: () => toast.success('Link revoked'), onError: (e) => toast.error(e.message) })
   }
 
-  return (
+  if (folded) {
+    const picked = shares.data.filter((s) => s.pickedEstimateId).length
+    return (
+      <div className="shrink-0">
+        <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="text-xs font-medium text-primary hover:underline">
+          {open ? 'Hide' : 'Show'} shared estimates ({shares.data.length}
+          {picked ? `, ${picked} picked` : ''})
+        </button>
+        {open && <div className="max-h-48 overflow-y-auto">{list()}</div>}
+      </div>
+    )
+  }
+  return list()
+
+  function list() {
+    return (
     <Card title="Shared estimates">
       <ul className="divide-y">
-        {shares.data.map((s) => {
+        {(shares.data ?? []).map((s) => {
           const status = shareStatus(s)
           const live = status !== 'expired' && status !== 'revoked'
           const picked = s.snapshot.options.find((o) => o.estimateId === s.pickedEstimateId)
@@ -71,5 +88,6 @@ export function SharedEstimatesCard({ loanId, readOnly }: { loanId: string; read
         })}
       </ul>
     </Card>
-  )
+    )
+  }
 }

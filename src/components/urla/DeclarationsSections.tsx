@@ -69,12 +69,16 @@ export function DeclarationsSection({ loanId, borrower, isPurchase }: { loanId: 
       onSave={onSave}
       onDiscard={reset}
     >
-      <SubHeading>5a. About this property and your money for this loan</SubHeading>
-      <div className="divide-y">
-        {DECLARATION_QUESTIONS_5A.filter((q) => isPurchase || !('purchaseOnly' in q)).map(question)}
+      <div className="grid gap-x-6 @4xl:grid-cols-2">
+        <div>
+          <SubHeading>5a. About this property and your money for this loan</SubHeading>
+          <div className="divide-y">{DECLARATION_QUESTIONS_5A.filter((q) => isPurchase || !('purchaseOnly' in q)).map(question)}</div>
+        </div>
+        <div>
+          <SubHeading>5b. About your finances</SubHeading>
+          <div className="divide-y">{DECLARATION_QUESTIONS_5B.map(question)}</div>
+        </div>
       </div>
-      <SubHeading>5b. About your finances</SubHeading>
-      <div className="divide-y">{DECLARATION_QUESTIONS_5B.map(question)}</div>
     </SectionCard>
   )
 }

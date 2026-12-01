@@ -122,8 +122,8 @@ export function FileNav({ items, active, onSelect, collapsed, onToggleCollapsed 
           ))}
         </ul>
       </nav>
-      <nav aria-label="File sections" className={cn('hidden shrink-0 md:block', collapsed ? 'w-12' : 'w-52')}>
-        <div className="sticky top-4 space-y-0.5">
+      <nav aria-label="File sections" className={cn('hidden shrink-0 md:block', collapsed ? 'w-9' : 'w-48')}>
+        <div className="sticky top-12 space-y-0.5">
           {onToggleCollapsed && (
             <div className={cn('flex pb-1', collapsed ? 'justify-center' : 'justify-end')}>
               <Button size="icon-sm" variant="ghost" onClick={onToggleCollapsed} aria-label={collapsed ? 'Show file navigation' : 'Hide file navigation'}>
@@ -141,7 +141,7 @@ export function FileNav({ items, active, onSelect, collapsed, onToggleCollapsed 
                 disabled={!!it.disabledNote}
                 onClick={() => onSelect(it.id)}
                 className={cn(
-                  'flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-sm disabled:cursor-not-allowed disabled:opacity-40',
+                  'flex w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-sm disabled:cursor-not-allowed disabled:opacity-40',
                   active === it.id ? 'bg-primary/10 font-medium text-primary' : 'text-muted-foreground hover:bg-muted hover:text-foreground',
                   collapsed && 'justify-center px-0',
                 )}

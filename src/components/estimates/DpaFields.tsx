@@ -15,9 +15,9 @@ export function DpaFields({ value, onChange, monthly, cltvPct }: { value: Dpa | 
   const problem = dpaProblem(value)
 
   return (
-    <div className="mt-4 border-t pt-3">
+    <div className="border-t pt-1">
       <p className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">Down payment assistance / gift</p>
-      <FormGrid className="mt-1 lg:grid-cols-2">
+      <FormGrid className="mt-1 lg:grid-cols-6">
         <Select
           label="Type"
           value={kind}

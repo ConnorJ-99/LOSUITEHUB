@@ -336,7 +336,7 @@ export function QuickQuotePage() {
   )
 
   return (
-    <div className="mx-auto max-w-7xl">
+    <div>
       <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="eyebrow mb-1.5">{where}</p>

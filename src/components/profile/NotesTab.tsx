@@ -238,7 +238,8 @@ export function NotesTab({ loan }: { loan: LoanProfile }) {
   )
 
   return (
-    <div className="mx-auto max-w-3xl space-y-4">
+    <div className="grid items-start gap-3 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+      <div className="min-w-0 space-y-3">
       <Composer loan={loan} />
 
       {pinned.length > 0 && (
@@ -247,8 +248,9 @@ export function NotesTab({ loan }: { loan: LoanProfile }) {
           <ul className="space-y-2">{pinned.map(renderNote)}</ul>
         </section>
       )}
+      </div>
 
-      <section className="space-y-2">
+      <section className="min-w-0 space-y-2 xl:max-h-[calc(100svh-6.5rem)] xl:overflow-y-auto">
         <h2 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">Activity</h2>
         {notes.isLoading || history.isLoading ? (
           <p className="text-sm text-muted-foreground">Loading…</p>

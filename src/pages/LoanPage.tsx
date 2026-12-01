@@ -129,7 +129,8 @@ export function LoanPage() {
       </Card>
     )
   }
-  return <LoanFileWorkspace loan={loan.data} />
+  // key: another borrower's file opens fresh, with its menu closed.
+  return <LoanFileWorkspace key={loan.data.id} loan={loan.data} />
 }
 
 /** Sticky header (metrics, milestones, team), left file navigation, and the chosen section. */
@@ -177,7 +178,7 @@ function LoanFileWorkspace({ loan }: { loan: LoanProfile }) {
       return !open
     })
   const selectedCash = useSelectedCashToClose(loan.details.pricingScenarioId)
-  const [navCollapsed, setNavCollapsed] = useState(false)
+  const [navCollapsed, setNavCollapsed] = useState(true)
   const [completing, setCompleting] = useState(false)
   // AI Fill (Connor, 2026-11-19): while its cards land, the 1003 count here ticks down with the section list.
   const fillAnim = useAiFillAnim()
@@ -358,8 +359,10 @@ function LoanFileWorkspace({ loan }: { loan: LoanProfile }) {
   const { subjectPropertyId, ...savedDetails } = loan.details
   void subjectPropertyId
 
+  // The estimate fits one screen on a computer; the other sections scroll only when they're longer than the screen.
+  const oneScreen = section === 'estimates'
   return (
-    <>
+    <div className={cn('file-page', oneScreen && 'xl:-mb-3 xl:flex xl:h-svh xl:min-h-[600px] xl:flex-col xl:pb-2')}>
       <CompactHeader
         borrowerName={name}
         backTo={closedFile ? '/contacts?tab=closed' : home ? `/pipeline/${home}` : '/pipeline'}
@@ -463,7 +466,8 @@ function LoanFileWorkspace({ loan }: { loan: LoanProfile }) {
             </OverflowMenu>
           </>
         }
-        figures={figures}
+        // On the estimate its own totals bar already shows these.
+        figures={oneScreen ? [] : figures}
         progress={
           file.data && !closedFile && !nurtureFile && loan.stage !== 'lost' ? (
             <div className="flex min-w-0 items-center gap-3">
@@ -492,9 +496,9 @@ function LoanFileWorkspace({ loan }: { loan: LoanProfile }) {
         slim={{ status: statusText, figures: figures.filter((f) => ['Loan amount', 'Rate', 'Cash to close'].includes(f.label)), action: statusButton('xs') }}
       />
 
-      <div className="mt-4 flex flex-col gap-4 md:flex-row md:gap-6">
+      <div className={cn('mt-2 flex flex-col gap-2 md:flex-row md:gap-3', oneScreen && 'xl:min-h-0 xl:flex-1')}>
         <FileNav items={nav} active={section} onSelect={goTo} collapsed={navCollapsed} onToggleCollapsed={() => setNavCollapsed((c) => !c)} />
-        <div className="min-w-0 flex-1 space-y-4">
+        <div className={cn('min-w-0 flex-1 space-y-3', oneScreen && 'xl:min-h-0')}>
           {section === 'overview' && (
             <>
               {/* The final CD at Approved / CTC, and on a closed file for a corrected one (outside OverviewTab, which remounts when the loan changes). */}
@@ -510,6 +514,7 @@ function LoanFileWorkspace({ loan }: { loan: LoanProfile }) {
                 <NurtureOverview loan={loan} app={app.data} properties={properties.data} realtor={file.data?.team.find((r) => r.role === 'buyer_agent')?.name ?? null} onGoToTab={goTo} />
               )}
               {!closedFile && !nurtureFile && loan.stage !== 'lost' && workflow && file.data && <AchievementStrip loan={loan} workflow={workflow} file={file.data} onOpen={() => setSearchParams({ tab: 'loaninfo', part: 'dates' }, { replace: true })} />}
+              <div className="grid items-start gap-3 xl:grid-cols-2 2xl:grid-cols-3">
               {!closedFile && !nurtureFile && (workflow ? (
                 <WorkflowPanel workflow={workflow} loanId={loan.id} organizationId={loan.organizationId} days={days} onOpenSection={goTo} onCompleteFields={() => setCompleting(true)} />
               ) : templates.isError || file.isError ? (
@@ -518,6 +523,7 @@ function LoanFileWorkspace({ loan }: { loan: LoanProfile }) {
                 <p className="text-sm text-muted-foreground">Loading workflow…</p>
               ))}
               {!closedFile && !nurtureFile && <OverviewCards loan={loan} />}
+              </div>
             </>
           )}
           {section === 'loaninfo' && (
@@ -536,7 +542,7 @@ function LoanFileWorkspace({ loan }: { loan: LoanProfile }) {
           {section === 'estimates' && <EstimatesTab loan={loan} />}
           {section === 'letters' && isPurchase && <LettersTab loan={loan} />}
           {section === 'documents' && (
-            <div className="space-y-6">
+            <div className={cn('space-y-3', !closedFile && '2xl:grid 2xl:grid-cols-2 2xl:items-start 2xl:gap-3 2xl:space-y-0')}>
               {!closedFile && <ConditionsSection loan={loan} step={workflow?.steps.find((s) => s.key === 'conditions') ?? null} scrollTo={toConditions} />}
               <DocumentsTab loan={loan} />
             </div>
@@ -592,7 +598,7 @@ function LoanFileWorkspace({ loan }: { loan: LoanProfile }) {
       {dialog}
       <RequestDocumentsHost loan={loan} />
       {FEATURES.assistant && <FileAssistant loanId={loan.id} borrowerName={name} />}
-    </>
+    </div>
   )
 }
 

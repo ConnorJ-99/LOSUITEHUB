@@ -17,7 +17,7 @@ const spanClass: Record<FieldSpan, string> = {
 
 /** Responsive form grid: 1 column on phones, 2 on tablets, 6 on desktop. */
 export function FormGrid({ className, ...props }: React.ComponentProps<'div'>) {
-  return <div className={cn('grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2 lg:grid-cols-6', className)} {...props} />
+  return <div data-form-grid={className?.includes('grid-cols') ? undefined : 'auto'} className={cn('grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2 lg:grid-cols-6', className)} {...props} />
 }
 
 export interface FieldProps {

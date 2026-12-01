@@ -124,7 +124,7 @@ export function UrlaTab({ loan, validation = null, onCompleteFields }: { loan: L
       {/* Layout (Connor, 2026-11-19): section list | the 1003 form | a 380px side column (Max approval, then credit) that stays in view with
           its own scroll. When the tab is narrower than about 1024px the side column drops above the form as full-width cards. */}
       <div className="@container">
-      <div className={cn('grid gap-x-6 gap-y-4 lg:grid-cols-[12.5rem_minmax(0,1fr)]', parts && '@5xl:grid-cols-[12.5rem_minmax(0,1fr)_23.75rem]')}>
+      <div className={cn('grid gap-x-3 gap-y-3 lg:grid-cols-[10.5rem_minmax(0,1fr)]', parts && '@5xl:grid-cols-[10.5rem_minmax(0,1fr)_20rem]')}>
         <UrlaSectionNav validation={validation} onFirstMissing={goToIssue} onCompleteFields={onCompleteFields} className={parts ? 'lg:row-span-2 lg:row-start-1' : undefined} />
         {parts && (
           <aside

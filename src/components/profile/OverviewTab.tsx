@@ -270,9 +270,12 @@ export const LOAN_INFO_PARTS: { id: LoanInfoPart; label: string }[] = [
  */
 export function OverviewCards({ loan }: { loan: LoanProfile }) {
   return (
-    <>
+    <div className="long-cards grid items-start gap-3 2xl:col-span-2 2xl:grid-cols-2">
+      <div className="min-w-0 space-y-3">
       <ActionQueueCard loan={loan} />
       <ApplicationCard loan={loan} />
+      </div>
+      <div className="min-w-0 space-y-3">
       <IntakeCard loanId={loan.id} />
       <FileAppointmentsCard loanId={loan.id} />
       <SendFormCard loan={loan} />
@@ -280,7 +283,8 @@ export function OverviewCards({ loan }: { loan: LoanProfile }) {
       <Card title="Other loans for this person">
         <OtherLoans loan={loan} />
       </Card>
-    </>
+      </div>
+    </div>
   )
 }
 

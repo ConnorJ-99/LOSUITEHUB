@@ -177,3 +177,97 @@
     opacity: 0.7;
   }
 }
+
+/* A borrower's file uses the whole screen (Connor, 2026-12-01): tighter cards, and more fields per row when a card is wide. */
+.file-page [data-slot='card'] {
+  --card-spacing: calc(var(--spacing) * 3);
+}
+.file-page [data-slot='card-title'] {
+  font-size: 0.95rem;
+}
+@media (min-width: 1024px) {
+  .file-page [data-slot='card-content'] {
+    container-type: inline-size;
+  }
+  @container (min-width: 960px) {
+    .file-page [data-form-grid='auto'] {
+      grid-template-columns: repeat(8, minmax(0, 1fr));
+    }
+  }
+  @container (min-width: 1450px) {
+    .file-page [data-form-grid='auto'] {
+      grid-template-columns: repeat(10, minmax(0, 1fr));
+    }
+  }
+}
+
+/* The estimate: small fields, so pricing is a strip and the fees show without scrolling. On a phone fields keep their size. */
+@media (min-width: 1024px) {
+  .dense input:not([type='checkbox']),
+  .dense [data-slot='select-trigger'],
+  .dense textarea {
+    height: 1.75rem;
+    min-height: 1.75rem;
+    padding-block: 0;
+    font-size: 0.8rem;
+    border-radius: 0.375rem;
+  }
+  .dense textarea {
+    padding-block: 0.2rem;
+  }
+  .dense .fee-row {
+    line-height: 1.4rem;
+  }
+  .dense .fee-cell,
+  .dense input.fee-cell {
+    height: 1.4rem;
+    min-height: 0;
+  }
+  .dense .fee-row label,
+  .dense .fee-row select {
+    padding: 0;
+  }
+  .dense label {
+    font-size: 0.68rem;
+    line-height: 1rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    display: block;
+  }
+  .dense div:has(> label) {
+    gap: 0;
+  }
+}
+
+/* A short laptop screen: the fee rows tighten so the list still fits. */
+@media (min-width: 1280px) and (max-height: 820px) {
+  .dense .fee-row {
+    line-height: 1.12rem;
+    font-size: 0.75rem;
+  }
+  .dense .fee-cell,
+  .dense input.fee-cell {
+    height: 1.12rem;
+    font-size: 0.75rem;
+  }
+}
+
+/* Plenty of height: the fee rows relax. */
+@media (min-width: 1280px) and (min-height: 920px) {
+  .dense .fee-row {
+    line-height: 1.65rem;
+  }
+  .dense .fee-cell,
+  .dense input.fee-cell {
+    height: 1.65rem;
+  }
+}
+
+/* A long list on the Overview (web forms, drafts) scrolls inside its card, so the page stays short. */
+@media (min-width: 1280px) {
+  .long-cards [data-slot='card-content'] {
+    max-height: 22rem;
+    overflow-y: auto;
+  }
+}

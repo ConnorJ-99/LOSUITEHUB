@@ -35,12 +35,14 @@ function writeCollapsed(value: boolean) {
 }
 
 export function AppShell({ user, preview }: { user: CurrentUser; preview: boolean }) {
-  const [collapsed, setCollapsed] = useState(readCollapsed)
-  // The pipeline overview and boards use the whole width (Connor, 2026-11-13); the closing calendar keeps the usual page.
-  // A file's Scenarios & Estimate tab too, so the fees and pricing fill the screen (Connor, 2026-11-14).
-  const { pathname, search } = useLocation()
-  const tab = new URLSearchParams(search).get('tab')
-  const fullWidth = /^\/loans\/[^/]+\/intake\/?$/.test(pathname) || /^\/pipeline(\/(purchase|refinance|heloc))?\/?$/.test(pathname) || (/^\/loans\/[^/]+\/?$/.test(pathname) && (tab === 'estimates' || tab === 'fees' || tab === 'loan' || tab === '1003' || tab === 'prequal'))
+  const [saved, setSaved] = useState(readCollapsed)
+  const { pathname } = useLocation()
+  // Every page fills the screen (Connor, 2026-12-01); Today stops at 1,600px.
+  const loanId = /^\/loans\/([^/]+)/.exec(pathname)?.[1] ?? null
+  // On a borrower's file the menu starts closed, every time one is opened. Opening it there is for that file only.
+  const [openOn, setOpenOn] = useState<string | null>(null)
+  const collapsed = loanId ? openOn !== loanId : saved
+  if (openOn && openOn !== loanId) setOpenOn(null)
   const [mobileOpen, setMobileOpen] = useState(false)
   const [newLeadOpen, setNewLeadOpen] = useState(false)
   const [newLeadPreset, setNewLeadPreset] = useState<NewLeadPreset | null>(null)
@@ -52,10 +54,9 @@ export function AppShell({ user, preview }: { user: CurrentUser; preview: boolea
   useNotificationsLive()
 
   const toggleCollapsed = () => {
-    setCollapsed((value) => {
-      writeCollapsed(!value)
-      return !value
-    })
+    if (loanId) return setOpenOn((id) => (id === loanId ? null : loanId))
+    setSaved(!saved)
+    writeCollapsed(!saved)
   }
 
   return (
@@ -106,8 +107,8 @@ export function AppShell({ user, preview }: { user: CurrentUser; preview: boolea
             </div>
           )}
 
-          <main className={fullWidth ? "flex-1 px-4 py-4" : "flex-1 px-4 py-6 md:px-6"}>
-            <div className={fullWidth ? "" : pathname === "/" ? "mx-auto max-w-[1600px]" : "mx-auto max-w-7xl"}>
+          <main className={cn('flex-1', loanId ? 'px-4 pb-3' : 'px-4 py-4 md:px-5')}>
+            <div className={pathname === '/' ? 'mx-auto max-w-[1600px]' : ''}>
               <Outlet />
             </div>
           </main>

@@ -390,7 +390,7 @@ export function MessagesTab({ loan }: { loan: LoanProfile }) {
             description={messages.length ? undefined : `Texts and emails with ${first} through GHL show here once they come in.`}
           />
         ) : (
-          <div className="max-h-[70vh] space-y-4 overflow-y-auto pr-1">
+          <div className="max-h-[70vh] space-y-4 overflow-y-auto pr-1 lg:max-h-[max(16rem,calc(100svh-32rem))]">
             {groupByDay(shown).map((g) => (
               <section key={g.label} className="space-y-3">
                 <p className="mx-auto w-fit rounded-full bg-muted px-2.5 py-0.5 text-xs text-muted-foreground">{g.label}</p>

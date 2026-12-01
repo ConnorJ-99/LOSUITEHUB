@@ -310,20 +310,27 @@ export function EstimatesTab({ loan }: { loan: LoanProfile }) {
           )
         }
         onOpen={openEstimate}
-        onCompare={() => show('compare')}
         onSaveState={onSaveState}
       />
     )
 
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-        <h2 className="text-base font-bold tracking-tight">Scenarios & Estimate</h2>
+    // One screen on a computer: the open estimate fits it, and every other view scrolls inside.
+    <div className="flex min-h-0 flex-col gap-2 xl:h-full">
+      <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1">
+        <h2 className="text-sm font-bold tracking-tight">Scenarios & Estimate</h2>
         {view !== 'build' && view !== 'compare' && view !== 'match' && chips}
         {header}
       </div>
-      {body}
-      {view !== 'build' && view !== 'match' && <SharedEstimatesCard loanId={loan.id} readOnly={readOnly} />}
+      {view === 'estimate' && open ? (
+        body
+      ) : (
+        <div className="min-h-0 space-y-3 xl:flex-1 xl:overflow-y-auto">
+          {body}
+          {view !== 'build' && view !== 'match' && <SharedEstimatesCard loanId={loan.id} readOnly={readOnly} />}
+        </div>
+      )}
+      {view === 'estimate' && open && <SharedEstimatesCard loanId={loan.id} readOnly={readOnly} folded />}
       <SendSavedPdf loan={loan} docId={pdf.sendingId} onClose={pdf.closeSend} />
       {selecting && <SelectDialog estimate={selecting} current={selectedEstimate} isPurchase={isPurchase} onSelect={selectEstimate} onClose={() => setSelecting(null)} />}
       {renaming && <RenameDialog estimate={renaming} onSave={(name) => run(() => updateEstimate(renaming.id, { name }), 'Renamed')} onClose={() => setRenaming(null)} />}

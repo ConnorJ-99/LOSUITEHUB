@@ -228,39 +228,38 @@ export function CompactHeader({ borrowerName, backTo, backLabel, chips, subline,
 
   return (
     <>
-      <header ref={ref} className="-mx-4 -mt-6 space-y-1.5 border-b bg-card px-4 pt-2.5 pb-2 md:-mx-6 md:px-6">
-        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+      <header ref={ref} className="-mx-4 shrink-0 border-b bg-card px-4 pt-1 pb-0.5">
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
           <Link to={backTo} title={`Back to ${backLabel}`} aria-label={`Back to ${backLabel}`} className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground">
             <ArrowLeftIcon className="size-4" />
           </Link>
-          <h1 className="text-xl leading-tight font-bold tracking-tight">{borrowerName}</h1>
+          <h1 className="text-base leading-tight font-bold tracking-tight">{borrowerName}</h1>
           {chips}
+          {/* On a wide screen the figures share this row; on a smaller one they're their own line. */}
+          {figures.length > 0 && (
+            <div className="order-last w-full min-w-0 2xl:order-none 2xl:ml-3 2xl:w-auto 2xl:flex-1">
+              <KeyFigures figures={figures} compact />
+            </div>
+          )}
           <div className="ml-auto flex flex-wrap items-center gap-1.5">{actions}</div>
         </div>
-        {(subline || details) && (
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pl-6 text-sm">
-            {subline}
-            {details && (
-              <button type="button" onClick={onToggleDetails} aria-expanded={detailsOpen} className="inline-flex items-center gap-0.5 text-xs text-muted-foreground hover:text-foreground">
-                Loan details
-                <ChevronDownIcon className={cn('size-3.5 transition-transform', detailsOpen && 'rotate-180')} />
-              </button>
-            )}
-          </div>
-        )}
-        {details && detailsOpen && <div className="flex flex-wrap items-center gap-2 pl-6">{details}</div>}
-        <KeyFigures figures={figures} />
-        {(progress || team) && (
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <div className="min-w-0 flex-1">{progress}</div>
-            {team}
-          </div>
-        )}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-0.5 text-xs">
+          {subline}
+          {details && (
+            <button type="button" onClick={onToggleDetails} aria-expanded={detailsOpen} className="inline-flex items-center gap-0.5 text-muted-foreground hover:text-foreground">
+              Loan details
+              <ChevronDownIcon className={cn('size-3.5 transition-transform', detailsOpen && 'rotate-180')} />
+            </button>
+          )}
+          <div className="min-w-0 flex-1 basis-60">{progress}</div>
+          {team}
+        </div>
+        {details && detailsOpen && <div className="flex flex-wrap items-center gap-2">{details}</div>}
         {notice}
       </header>
       {/* Takes no space; sticks to the top once the header has scrolled away. */}
-      <div className={cn('sticky top-0 z-30 -mx-4 -mb-11 hidden h-11 transition-opacity md:-mx-6 md:block', scrolledPast ? 'opacity-100' : 'pointer-events-none opacity-0')} aria-hidden={!scrolledPast}>
-        <div className="flex h-11 items-center gap-3 border-b bg-card/95 px-4 shadow-sm backdrop-blur md:px-6">
+      <div className={cn('sticky top-0 z-30 -mx-4 -mb-11 hidden h-11 transition-opacity md:block', scrolledPast ? 'opacity-100' : 'pointer-events-none opacity-0')} aria-hidden={!scrolledPast}>
+        <div className="flex h-11 items-center gap-3 border-b bg-card/95 px-4 shadow-sm backdrop-blur">
           <span className="truncate text-sm font-bold">{borrowerName}</span>
           {slim.status && <span className="hidden shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-[0.7rem] font-medium sm:inline">{slim.status}</span>}
           <div className="hidden min-w-0 flex-1 overflow-hidden md:block">
