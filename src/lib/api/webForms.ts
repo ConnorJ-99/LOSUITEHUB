@@ -420,6 +420,7 @@ export function personFromAnswers(a: Record<string, unknown>): { name: string; c
 export function useOpenWebForms() {
   return useQuery({
     queryKey: keys.openWebForms,
+    refetchInterval: 60_000,
     queryFn: async () =>
       unwrap<OpenRow[]>(
         await db()
@@ -427,7 +428,7 @@ export function useOpenWebForms() {
           .select('id, loan_id, kind, form_type, source, tracking, answers, outcome, received_at, contact:contacts!lead_submissions_contact_id_fkey ( first_name, last_name )')
           .is('handled_at', null)
           .order('received_at', { ascending: false })
-          .limit(30),
+          .limit(500),
       ).map((r): OpenWebForm => {
         const fromForm = personFromAnswers(r.answers ?? {})
         return {
@@ -453,6 +454,9 @@ export function useMarkHandled() {
     mutationFn: async ({ id, handled }: { id: string; handled: boolean }) => {
       const ok = unwrap<boolean>(await db().rpc('mark_submission_handled', { p_id: id, p_handled: handled }))
       if (!ok) throw new Error('This form was not found, or you do not have access.')
+    },
+    onSuccess: (_d, { id, handled }) => {
+      if (handled) queryClient.setQueryData<OpenWebForm[]>(keys.openWebForms, (list) => list?.filter((f) => f.id !== id))
     },
     onSettled: () => queryClient.invalidateQueries({ queryKey: keys.openWebForms }),
   })

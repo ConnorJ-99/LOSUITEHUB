@@ -15,13 +15,13 @@ export interface LeadFollowupMeta {
   snoozedUntil: string | null
 }
 
-/** Every waiting lead follow-up and nurture check-in's priority and snooze; null before the script has run. */
+/** Every waiting item's priority and snooze; null before the script has run. */
 export function useLeadFollowupMeta() {
   return useQuery({
     queryKey: metaKey,
     retry: false,
     queryFn: async () => {
-      const r = await db().from('action_items').select('id, priority, snoozed_until').in('source', ['lead_followup', 'nurture_milestone']).eq('status', 'pending')
+      const r = await db().from('action_items').select('id, priority, snoozed_until').eq('status', 'pending')
       if (r.error) return null
       return new Map((r.data as { id: string; priority: 'high' | 'normal'; snoozed_until: string | null }[]).map((x) => [x.id, { priority: x.priority, snoozedUntil: x.snoozed_until } satisfies LeadFollowupMeta]))
     },
@@ -35,6 +35,9 @@ export function useSnoozeFollowup() {
     mutationFn: async ({ id, until }: { id: string; until: string | null }) => {
       const rows = unwrap<{ id: string }[]>(await db().from('action_items').update({ snoozed_until: until }).eq('id', id).eq('status', 'pending').select('id'))
       if (!rows.length) throw new Error('That follow-up was already decided.')
+    },
+    onSuccess: (_d, { id, until }) => {
+      queryClient.setQueryData<Map<string, LeadFollowupMeta> | null>(metaKey, (m) => m && new Map(m).set(id, { priority: m.get(id)?.priority ?? 'normal', snoozedUntil: until }))
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: metaKey })

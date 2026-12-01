@@ -102,6 +102,7 @@ export interface TodayData {
 export function useTodayData() {
   return useQuery({
     queryKey: keys.today,
+    refetchInterval: 60_000,
     queryFn: async (): Promise<TodayData> => {
       const [actionRows, loanRows] = await Promise.all([
         db()
@@ -129,6 +130,11 @@ export function useTodayData() {
       }
     },
   })
+}
+
+/** Before a message goes out: the draft must still be waiting (not decided or set aside somewhere else). */
+export async function stillWaiting(itemId: string): Promise<boolean> {
+  return !!unwrap<{ id: string } | null>(await db().from('action_items').select('id').eq('id', itemId).eq('status', 'pending').maybeSingle())
 }
 
 export interface Decision {
@@ -169,6 +175,10 @@ export function useDecideAction() {
       )
       if (rows.length === 0) throw new Error('This item was already decided, or you do not have permission.')
       if (item.aiRunId) unwrap(await db().from('ai_runs').update({ outcome: status }).eq('id', item.aiRunId).select('id'))
+    },
+    // The counts drop right away, before the list reloads.
+    onSuccess: (_d, { item }) => {
+      queryClient.setQueryData<TodayData>(keys.today, (d) => d && { ...d, actions: d.actions.filter((a) => a.id !== item.id) })
     },
     onSettled: (_d, _e, { file }) => {
       for (const key of [keys.queue(file.loanId), keys.today, keys.loanTasks(file.loanId), keys.myTasks]) queryClient.invalidateQueries({ queryKey: key })

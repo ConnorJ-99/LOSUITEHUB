@@ -65,7 +65,7 @@ export function AppShell({ user, preview }: { user: CurrentUser; preview: boolea
         <div
           className={cn(
             'sticky top-0 hidden h-svh shrink-0 transition-[width] duration-200 md:block',
-            collapsed ? 'w-16' : 'w-60',
+            collapsed ? 'w-16' : 'w-[220px]',
           )}
         >
           <Sidebar user={user} collapsed={collapsed} onToggleCollapsed={toggleCollapsed} />
@@ -107,7 +107,7 @@ export function AppShell({ user, preview }: { user: CurrentUser; preview: boolea
           )}
 
           <main className={fullWidth ? "flex-1 px-4 py-4" : "flex-1 px-4 py-6 md:px-6"}>
-            <div className={fullWidth ? "" : "mx-auto max-w-7xl"}>
+            <div className={fullWidth ? "" : pathname === "/" ? "mx-auto max-w-[1600px]" : "mx-auto max-w-7xl"}>
               <Outlet />
             </div>
           </main>

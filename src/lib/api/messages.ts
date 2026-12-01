@@ -505,6 +505,30 @@ export interface FreshMessage {
 }
 
 /** Received messages nobody has opened yet, newest first (the home page box and the "new text" pop-ups). */
+export interface UnreadMessage {
+  id: string
+  contactId: string | null
+  partnerId: string | null
+  loanId: string | null
+  name: string
+  sentAt: string
+}
+
+/** Every received message nobody opened, for the dashboard's count and its partner replies. */
+export function useUnreadMessages() {
+  const { state } = useAuth()
+  return useQuery({
+    queryKey: [...msgKeys.unread, 'list'],
+    enabled: state.status === 'signedIn',
+    refetchInterval: LIVE_MS,
+    queryFn: async (): Promise<UnreadMessage[]> => {
+      type Row = { id: string; contact_id: string | null; partner_id: string | null; loan_id: string | null; sent_at: string; partner: { name: string; company: string | null } | null }
+      const rows = unwrap<Row[]>(await db().from('messages').select('id, contact_id, partner_id, loan_id, sent_at, partner:partners!messages_partner_id_fkey ( name, company )').eq('direction', 'inbound').is('read_at', null).order('sent_at', { ascending: false }).limit(1000))
+      return rows.map((r) => ({ id: r.id, contactId: r.contact_id, partnerId: r.partner_id, loanId: r.loan_id, name: r.partner ? r.partner.company || r.partner.name : '', sentAt: r.sent_at }))
+    },
+  })
+}
+
 export function useNewMessages() {
   const { state } = useAuth()
   return useQuery({
