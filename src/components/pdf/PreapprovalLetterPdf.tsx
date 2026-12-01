@@ -48,7 +48,7 @@ export function PreapprovalLetterPdf({ letter: l, brand, scale = 1 }: { letter: 
         <Text style={{ marginBottom: z(3) }}>This pre-approval is subject to:</Text>
         <View style={{ marginBottom: z(7) }}>{l.conditions.map(bullet)}</View>
 
-        <Text style={p}>This letter is not a commitment to lend. A loan commitment requires complete underwriting approval. Interest rates and programs are subject to change until your rate is locked.</Text>
+        <Text style={p}>This letter is not a commitment to lend. A loan commitment requires complete underwriting approval. Interest rates and programs are subject to change until your rate is locked.{l.rateNote ? ` ${l.rateNote}` : ''}</Text>
         {(lo.phone || lo.email) && <Text style={p}>Questions? Contact me at {[lo.phone, lo.email].filter(Boolean).join(' or ')}.</Text>}
 
         <View wrap={false} style={{ marginTop: z(4) }}>

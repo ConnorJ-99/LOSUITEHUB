@@ -10,7 +10,7 @@ import { formatCurrency, formatPercent } from '@/lib/format'
 import { formatIsoDate } from '@/lib/dates'
 import { joinNames } from './feeWorksheet'
 
-export const PREAPPROVAL_TEMPLATE = 'preapproval-letter v1'
+export const PREAPPROVAL_TEMPLATE = 'preapproval-letter v2'
 /** A new letter expires this many days after it's issued (Connor, 2026-10-27). */
 export const PREAPPROVAL_DAYS = 90
 
@@ -31,11 +31,14 @@ export interface LetterDraft {
   termMonths: number | null
   amortizationType: AmortizationType
   occupancy: Occupancy
+  /** The rate the borrower was qualified at, in percent. */
+  qualifyingRate: number | null
   sellerCredits: number | null
   earnestMoney: number | null
   showSellerCredits: boolean
   showEarnestMoney: boolean
   showDownPayment: boolean
+  showQualifyingRate: boolean
   reviewed: string[]
   extraConditions: string[]
   issuedOn: string
@@ -100,10 +103,15 @@ export interface LetterFile {
   occupancy: Occupancy
   purchasePrice: number | null
   loanAmount: number | null
+  qualifyingRate: number | null
+  noteRate: number | null
   sellerCredits: number | null
   earnestMoney: number
   documentKinds: string[]
 }
+
+/** The rate a letter starts from: the file's qualifying rate, else its note rate. */
+export const fileRate = (file: Pick<LetterFile, 'qualifyingRate' | 'noteRate'>): number | null => file.qualifyingRate || file.noteRate || null
 
 /** The first letter: "up to" the approved maximum, terms from the loan. */
 export function firstLetter(file: LetterFile, max: ApprovedMax, today: string): LetterDraft {
@@ -116,11 +124,13 @@ export function firstLetter(file: LetterFile, max: ApprovedMax, today: string): 
     termMonths: file.termMonths ?? 360,
     amortizationType: file.amortizationType,
     occupancy: file.occupancy,
+    qualifyingRate: fileRate(file),
     sellerCredits: file.sellerCredits,
     earnestMoney: file.earnestMoney || null,
     showSellerCredits: false,
     showEarnestMoney: false,
     showDownPayment: false,
+    showQualifyingRate: true,
     reviewed: reviewedFromFile(file.documentKinds),
     extraConditions: [],
     issuedOn: today,
@@ -148,6 +158,7 @@ export function letterProblems(d: LetterDraft, max: ApprovedMax, today: string):
   if (max.maxPrice == null || max.maxLoanAmount == null) problems.push('Set the approved maximum price and loan amount first.')
   const missing = [...(d.purchasePrice ? [] : ['purchase price']), ...(d.loanAmount ? [] : ['loan amount']), ...(d.mortgageType ? [] : ['loan type']), ...(d.termMonths ? [] : ['term'])]
   if (missing.length) problems.push(`Fill in the ${joinNames(missing)}.`)
+  if (d.qualifyingRate != null && (d.qualifyingRate <= 0 || d.qualifyingRate > 30)) problems.push('Check the qualifying interest rate.')
   if (d.purchasePrice && d.loanAmount && d.loanAmount > d.purchasePrice) problems.push('The loan amount is more than the price.')
   if (max.maxPrice != null && d.purchasePrice && d.purchasePrice > max.maxPrice)
     problems.push(`The price is ${formatCurrency(d.purchasePrice - max.maxPrice)} over the approved maximum of ${formatCurrency(max.maxPrice)}.`)
@@ -171,7 +182,12 @@ export interface LetterView {
   terms: { label: string; value: string }[]
   reviewed: string[]
   conditions: string[]
+  /** Shown with the qualifying rate, else null. */
+  rateNote: string | null
 }
+
+/** Beside the rate on the letter. Subject to Connor's compliance review. */
+export const RATE_NOTE = 'The qualifying interest rate is the rate used to determine how much you qualify for. It is not a rate quote, a rate lock or a guarantee of the rate you will receive.'
 
 const labelOf = <T extends string>(options: readonly { value: T; label: string }[], value: T | null) => options.find((o) => o.value === value)?.label ?? '—'
 
@@ -184,6 +200,7 @@ export function greeting(names: string[]): string {
 export function letterView(d: LetterDraft, referenceNumber: string, version: number, borrowerNames: string[], place: string | null): LetterView {
   const price = d.purchasePrice ?? 0
   const loan = d.loanAmount ?? 0
+  const showRate = d.showQualifyingRate && !!d.qualifyingRate
   const years = d.termMonths ? (d.termMonths % 12 === 0 ? `${d.termMonths / 12}-year` : `${d.termMonths}-month`) : ''
   return {
     referenceNumber,
@@ -200,11 +217,13 @@ export function letterView(d: LetterDraft, referenceNumber: string, version: num
       { label: 'Loan type', value: labelOf(MORTGAGE_TYPE_OPTIONS, d.mortgageType) },
       { label: 'Term', value: `${years} ${d.amortizationType === 'arm' ? 'ARM' : 'fixed'}`.trim() },
       { label: 'Occupancy', value: labelOf(OCCUPANCY_OPTIONS, d.occupancy) },
+      ...(showRate ? [{ label: 'Qualifying interest rate', value: `${d.qualifyingRate!.toFixed(3)}%` }] : []),
       ...(d.showSellerCredits && d.sellerCredits ? [{ label: 'Seller credits', value: formatCurrency(d.sellerCredits) }] : []),
       ...(d.showEarnestMoney && d.earnestMoney ? [{ label: 'Earnest money', value: formatCurrency(d.earnestMoney) }] : []),
       ...(d.showDownPayment ? [{ label: 'Down payment', value: formatCurrency(round(price - loan)) }] : []),
     ],
     reviewed: d.reviewed,
     conditions: [...STANDARD_CONDITIONS, ...d.extraConditions.map((c) => c.trim()).filter(Boolean)],
+    rateNote: showRate ? RATE_NOTE : null,
   }
 }

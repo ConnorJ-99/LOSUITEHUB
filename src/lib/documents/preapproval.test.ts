@@ -3,7 +3,7 @@ import { addDays, firstLetter, greeting, letterProblems, letterView, newReferenc
 
 const today = '2026-10-27'
 const max: ApprovedMax = { maxPrice: 450000, maxLoanAmount: 427500, expiresOn: null }
-const file: LetterFile = { mortgageType: 'conventional', termMonths: 360, amortizationType: 'fixed', occupancy: 'primary', purchasePrice: null, loanAmount: null, sellerCredits: 5000, earnestMoney: 4000, documentKinds: ['paystub', 'w2', 'paystub', 'bank_statement', 'photo_id'] }
+const file: LetterFile = { mortgageType: 'conventional', termMonths: 360, amortizationType: 'fixed', occupancy: 'primary', purchasePrice: null, loanAmount: null, qualifyingRate: null, noteRate: 6.5, sellerCredits: 5000, earnestMoney: 4000, documentKinds: ['paystub', 'w2', 'paystub', 'bank_statement', 'photo_id'] }
 
 describe('the first letter', () => {
   const v1 = firstLetter(file, max, today)
@@ -82,15 +82,35 @@ describe('what the PDF shows', () => {
       { label: 'Loan type', value: 'Conventional' },
       { label: 'Term', value: '30-year fixed' },
       { label: 'Occupancy', value: 'Primary residence' },
+      { label: 'Qualifying interest rate', value: '6.500%' },
     ])
+    expect(v.rateNote).toMatch(/not a rate quote/)
     expect(v.conditions).toHaveLength(4)
   })
   it('optional rows and extra conditions show only when chosen', () => {
     const d = { ...firstLetter(file, max, today), propertyAddress: '100 Test Lane', showSellerCredits: true, showDownPayment: true, extraConditions: ['  sale of 12 Old St;', ' '] }
     const v = letterView(d, 'X', 2, ['Marcus Reed'], null)
     expect(v.terms[0].label).toBe('Purchase price')
-    expect(v.terms.slice(6)).toEqual([{ label: 'Seller credits', value: '$5,000' }, { label: 'Down payment', value: '$22,500' }])
+    expect(v.terms.slice(7)).toEqual([{ label: 'Seller credits', value: '$5,000' }, { label: 'Down payment', value: '$22,500' }])
     expect(v.conditions.at(-1)).toBe('sale of 12 Old St;')
     expect(greeting([])).toBe('Hello')
+  })
+})
+
+describe('the qualifying rate', () => {
+  it('starts from the file: its qualifying rate, else its note rate', () => {
+    expect(firstLetter({ ...file, qualifyingRate: 7.125 }, max, today).qualifyingRate).toBe(7.125)
+    expect(firstLetter(file, max, today).qualifyingRate).toBe(6.5)
+    expect(firstLetter({ ...file, noteRate: null }, max, today).qualifyingRate).toBeNull()
+  })
+  it('carries to an offer, and stays off the letter (with its note) when hidden or blank', () => {
+    const v1 = { ...firstLetter(file, max, today), qualifyingRate: 6.875 }
+    expect(offerLetter(v1, { id: 'h1', address: 'x', price: 400000 }, max, today).qualifyingRate).toBe(6.875)
+    for (const d of [{ ...v1, showQualifyingRate: false }, { ...v1, qualifyingRate: null }]) {
+      const v = letterView(d, 'X', 1, ['Marcus Reed'], null)
+      expect(v.terms.some((x) => /rate/i.test(x.label))).toBe(false)
+      expect(v.rateNote).toBeNull()
+    }
+    expect(letterProblems({ ...v1, qualifyingRate: 65 }, max, today)).toEqual(['Check the qualifying interest rate.'])
   })
 })

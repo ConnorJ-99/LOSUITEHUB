@@ -14,6 +14,8 @@ interface LetterRow {
   term_months: number | null
   amortization_type: LetterDraft['amortizationType']
   occupancy: LetterDraft['occupancy']
+  qualifying_rate?: unknown
+  show_qualifying_rate?: boolean
   seller_credits: unknown
   earnest_money: unknown
   show_seller_credits: boolean
@@ -41,6 +43,8 @@ const toLetter = (r: LetterRow): SavedLetter => ({
   termMonths: r.term_months,
   amortizationType: r.amortization_type,
   occupancy: r.occupancy,
+  qualifyingRate: num(r.qualifying_rate),
+  showQualifyingRate: r.show_qualifying_rate ?? true,
   sellerCredits: num(r.seller_credits),
   earnestMoney: num(r.earnest_money),
   showSellerCredits: r.show_seller_credits,
@@ -79,6 +83,8 @@ export async function issueLetter(loanId: string, organizationId: string, d: Let
         term_months: d.termMonths,
         amortization_type: d.amortizationType,
         occupancy: d.occupancy,
+        qualifying_rate: d.qualifyingRate,
+        show_qualifying_rate: d.showQualifyingRate,
         seller_credits: d.sellerCredits,
         earnest_money: d.earnestMoney,
         show_seller_credits: d.showSellerCredits,

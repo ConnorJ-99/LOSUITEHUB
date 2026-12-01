@@ -6,7 +6,7 @@ import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { Card, CurrencyInput, DateInput, EmptyState, FormGrid, Select, TextArea, ToggleChip, confirmAction } from '@/components/shared'
+import { Card, CurrencyInput, DateInput, EmptyState, FormGrid, PercentInput, Select, TextArea, ToggleChip, confirmAction } from '@/components/shared'
 import { MORTGAGE_TYPE_OPTIONS, OCCUPANCY_OPTIONS, TERM_OPTIONS } from '@/components/profile/options'
 import { showsRent, useSubjectProperty } from '@/components/profile/PropertiesTab'
 import { PropertyDialog } from '@/components/profile/PropertyDialog'
@@ -22,6 +22,7 @@ import { useApplication } from '@/lib/api/urla'
 import { formatIsoDate, nowIso, todayIso } from '@/lib/dates'
 import { joinNames, worksheetFileName } from '@/lib/documents/feeWorksheet'
 import {
+  fileRate,
   firstLetter,
   letterProblems,
   letterView,
@@ -105,6 +106,8 @@ export function LettersTab({ loan }: { loan: LoanProfile }) {
     occupancy: d.occupancy,
     purchasePrice: d.purchasePrice,
     loanAmount: d.loanAmount,
+    qualifyingRate: d.qualifyingRate,
+    noteRate: d.noteRate,
     sellerCredits: d.sellerCredits,
     earnestMoney: (app.data?.assets ?? []).filter((a) => a.assetType === 'earnest_money').reduce((sum, a) => sum + a.amount, 0),
     documentKinds: (docs.data ?? []).map((x) => x.kind),
@@ -113,7 +116,8 @@ export function LettersTab({ loan }: { loan: LoanProfile }) {
   /** A new version of the latest pre-approval for this home (or a new pre-approval if there's none yet). */
   const startOffer = (home: LetterHome) => {
     const latest = list[0]
-    const base = latest ?? firstLetter(file(), max, today)
+    // Letters issued before the rate was added start from the file's.
+    const base = latest ? { ...latest, qualifyingRate: latest.qualifyingRate ?? fileRate(file()) } : firstLetter(file(), max, today)
     const referenceNumber = latest?.referenceNumber ?? newReference(loan.id, today)
     setEditing({ draft: offerLetter(base, home, max, today), referenceNumber, version: nextVersion(list, referenceNumber) })
   }
@@ -371,6 +375,7 @@ function LetterEditor({ loan, editing, max, homes, borrowerNames, place, onDone,
             <Select label="Term" value={draft.termMonths ? String(draft.termMonths) : null} options={TERM_OPTIONS} onChange={(v) => set('termMonths')(Number(v))} required />
             <Select label="Amortization" value={draft.amortizationType} options={AMORTIZATION_OPTIONS} onChange={set('amortizationType')} />
             <Select label="Occupancy" value={draft.occupancy} options={OCCUPANCY_OPTIONS} onChange={set('occupancy')} />
+            <PercentInput label="Qualifying interest rate" value={draft.qualifyingRate} onChange={set('qualifyingRate')} maxDecimals={3} />
             <CurrencyInput label="Seller credits" value={draft.sellerCredits} onChange={set('sellerCredits')} />
             <CurrencyInput label="Earnest money" value={draft.earnestMoney} onChange={set('earnestMoney')} />
             <DateInput label="Issued" value={draft.issuedOn} readOnly />
@@ -380,6 +385,7 @@ function LetterEditor({ loan, editing, max, homes, borrowerNames, place, onDone,
           <div>
             <p className="mb-1.5 text-xs font-medium text-muted-foreground">Show on the letter</p>
             <div className="flex flex-wrap gap-1.5">
+              <ToggleChip label="Qualifying rate" pressed={draft.showQualifyingRate && !!draft.qualifyingRate} onChange={set('showQualifyingRate')} disabled={!draft.qualifyingRate} />
               <ToggleChip label="Seller credits" pressed={draft.showSellerCredits} onChange={set('showSellerCredits')} disabled={!draft.sellerCredits} />
               <ToggleChip label="Earnest money" pressed={draft.showEarnestMoney} onChange={set('showEarnestMoney')} disabled={!draft.earnestMoney} />
               <ToggleChip label="Down payment" pressed={draft.showDownPayment} onChange={set('showDownPayment')} />
