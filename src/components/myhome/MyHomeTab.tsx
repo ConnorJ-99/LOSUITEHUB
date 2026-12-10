@@ -7,11 +7,12 @@
 // assets and budget (docs/plans/nurture-goals.md) are added here phase by phase.
 // "See what they see" (Connor, 2026-11-24) opens this file as the primary
 // borrower sees it in MyHome, read only, so it can be checked without their code.
+// Since 2026-12-10 (Connor's mockup: "I can see what they see at all times") it
+// sits on the left of the tab in a phone frame, always open, with Refresh.
 import { lazy, Suspense, useState } from 'react'
-import { EyeIcon } from 'lucide-react'
+import { RefreshCwIcon } from 'lucide-react'
 import { Card, EmptyState } from '@/components/shared'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { MyHomeCard } from '@/components/portal/PortalCard'
 import { useMyHomeExtraPayments } from '@/lib/api/myhome'
 import { useProperties } from '@/lib/api/properties'
@@ -22,7 +23,7 @@ import { AssetsCard } from './AssetsCard'
 import { BudgetCard } from './BudgetCard'
 import { GoalsCard } from './GoalsCard'
 
-// The borrower's MyHome screens load only when the preview is opened.
+// The borrower's MyHome screens load with this tab only.
 const MyHomePreview = lazy(() => import('@/pages/MyHomePage').then((m) => ({ default: m.MyHomePreview })))
 
 export function MyHomeTab({ loan }: { loan: LoanProfile }) {
@@ -30,7 +31,8 @@ export function MyHomeTab({ loan }: { loan: LoanProfile }) {
   const paid = useMyHomeExtraPayments(loan.id)
   const subject = (properties.data ?? []).find((p) => p.id === loan.details.subjectPropertyId) ?? null
   const person = loan.borrower
-  const [previewing, setPreviewing] = useState(false)
+  // Refresh = load their MyHome again (after switching a condition on, publishing a letter…).
+  const [round, setRound] = useState(0)
 
   if (!person)
     return (
@@ -40,30 +42,23 @@ export function MyHomeTab({ loan }: { loan: LoanProfile }) {
     )
 
   return (
-    <div className="space-y-4">
-      <Card
-        title={`What ${person.firstName} sees`}
-        action={
-          <Button size="sm" variant="outline" onClick={() => setPreviewing(true)}>
-            <EyeIcon /> See their MyHome
+    <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
+      <section className="mx-auto w-full max-w-[400px] shrink-0 lg:sticky lg:top-2 lg:mx-0" aria-label={`What ${person.firstName} sees in MyHome`}>
+        <div className="mb-1.5 flex items-center gap-2 px-1">
+          <p className="mr-auto text-xs text-muted-foreground">What {person.firstName} sees · read only, they aren't told</p>
+          <Button size="xs" variant="ghost" onClick={() => setRound((n) => n + 1)} title="Load their MyHome again">
+            <RefreshCwIcon /> Refresh
           </Button>
-        }
-      >
-        <p className="text-sm text-muted-foreground">This file as it looks in their MyHome, read only. Buttons there don't change anything, and they aren't told you looked.</p>
-      </Card>
-      <Dialog open={previewing} onOpenChange={setPreviewing}>
-        <DialogContent className="max-h-[92vh] gap-0 overflow-y-auto p-0 sm:max-w-2xl">
-          <DialogHeader className="border-b px-4 py-3">
-            <DialogTitle>{person.firstName}'s MyHome · preview</DialogTitle>
-            <DialogDescription>What they see on this file. Read only: nothing you click here is saved or sent.</DialogDescription>
-          </DialogHeader>
-          {previewing && (
+        </div>
+        <div className="rounded-[2.5rem] bg-navy p-3 shadow-soft">
+          <div className="h-[min(780px,calc(100vh-10rem))] overflow-y-auto rounded-[2rem] bg-[#F4F7FB]">
             <Suspense fallback={<p className="py-16 text-center text-sm text-muted-foreground">Loading…</p>}>
-              <MyHomePreview loanId={loan.id} />
+              <MyHomePreview key={round} loanId={loan.id} />
             </Suspense>
-          )}
-        </DialogContent>
-      </Dialog>
+          </div>
+        </div>
+      </section>
+      <div className="min-w-0 flex-1 space-y-4">
       <MyHomeCard
         loan={loan}
         person={{ id: person.id, firstName: person.firstName, lastName: person.lastName, phone: person.phone, email: person.email }}
@@ -85,6 +80,7 @@ export function MyHomeTab({ loan }: { loan: LoanProfile }) {
           </ul>
         </Card>
       )}
+      </div>
     </div>
   )
 }
