@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router'
 import { DndContext, DragOverlay, KeyboardSensor, MouseSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
-import { ArrowLeftIcon, ChevronDownIcon, PlusIcon } from 'lucide-react'
+import { ChevronDownIcon, PlusIcon, StarIcon } from 'lucide-react'
 import { cn } from 'cn'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/shared'
@@ -46,6 +46,7 @@ function Board({ id }: { id: BoardId }) {
   const [type, setType] = useState<LeadTypeId | null>(null)
   const [quick, setQuick] = useState<Set<QuickFilter>>(new Set())
   const [holdOpen, setHoldOpen] = useState(true)
+  const [priorityOnly, setPriorityOnly] = useState(false)
   const [density, setDensity] = useState<'full' | 'compact'>(readDensity)
   const [now] = useState(() => new Date())
   const today = todayIso()
@@ -61,8 +62,8 @@ function Board({ id }: { id: BoardId }) {
   const all = useMemo(() => viewed.filter((f) => f.stage !== 'closed' && f.stage !== 'nurture' && f.stage !== 'lost'), [viewed])
   const mine = useMemo(() => all.filter((f) => pipelineFor(f) === id), [all, id])
   const shown = useMemo(
-    () => mine.filter((f) => (!type || cardType(f) === type) && (matchesSearch(search, [f.name, f.address]) || matchesLoanNumber(search, f.loanNumbers)) && [...quick].every((q) => matchesQuick(f, q, now, today))),
-    [mine, type, search, quick, now, today],
+    () => mine.filter((f) => (!type || cardType(f) === type) && (matchesSearch(search, [f.name, f.address]) || matchesLoanNumber(search, f.loanNumbers)) && [...quick].every((q) => matchesQuick(f, q, now, today)) && (!priorityOnly || f.priority)),
+    [mine, type, search, quick, now, today, priorityOnly],
   )
   const stats = boardStats(mine, now, today)
 
@@ -94,40 +95,35 @@ function Board({ id }: { id: BoardId }) {
   const counts = (b: BoardId) => all.filter((f) => pipelineFor(f) === b).length
   const closedCount = (files ?? []).filter((f) => f.stage === 'closed').length
   const nurtureCount = (files ?? []).filter((f) => f.stage === 'nurture').length
+  const lostCount = (files ?? []).filter((f) => f.stage === 'lost').length
+  const tabs: { to: string; label: string; n: number; on: boolean }[] = [
+    ...BOARDS.map((b) => ({ to: `/pipeline/${b}`, label: pipelineInfo(b).label, n: counts(b), on: b === id })),
+    { to: '/contacts?tab=closed', label: 'Closed', n: closedCount, on: false },
+    { to: '/pipeline/nurture', label: 'Nurture', n: nurtureCount, on: false },
+    { to: '/pipeline/lost', label: 'Lost', n: lostCount, on: false },
+  ]
 
   return (
     <div className="flex flex-col gap-3 text-[#111827]">
-      {/* Header */}
+      {/* Header (Connor's mockup, 2026-12-10): title, pill tabs, find, Priority, New lead. */}
       <div className="flex flex-wrap items-center gap-3">
-        <Link to="/pipeline" aria-label="Back to the pipeline overview" className="flex size-10 items-center justify-center rounded-lg border border-[#d8dde5] bg-white text-[#374151]">
-          <ArrowLeftIcon className="size-[18px]" />
+        <Link to="/pipeline" title="Pipeline overview" className="mr-2 text-[26px] font-bold tracking-tight text-[#111827] hover:text-primary">
+          Pipeline
         </Link>
-        <nav aria-label="Pipelines" className="flex flex-wrap gap-0.5 rounded-[10px] bg-[#e9edf2] p-[3px]">
-          {BOARDS.map((b) => (
-            <Link key={b} to={`/pipeline/${b}`} aria-current={b === id ? 'page' : undefined} className={cn('rounded-lg px-3.5 py-2 text-[13px]', b === id ? 'bg-white font-bold text-[#111827] shadow-[0_1px_2px_rgba(0,0,0,.08)]' : 'font-medium text-[#374151]')}>
-              {pipelineInfo(b).label} <span className={cn('text-[#5b6472]', b === id ? 'font-medium' : '')}>{counts(b)}</span>
+        <nav aria-label="Pipelines" className="flex flex-wrap gap-2">
+          {tabs.map((t) => (
+            <Link key={t.label} to={t.to} aria-current={t.on ? 'page' : undefined} className={cn('rounded-full border px-4 py-[7px] text-[14px]', t.on ? 'border-navy bg-navy font-semibold text-white' : 'border-[#d8dde5] bg-white text-[#374151] hover:border-[#b8c0cc]')}>
+              {t.label} <span className={t.on ? 'text-white/70' : 'text-[#6b7280]'}>{t.n}</span>
             </Link>
           ))}
-          <Link to="/contacts?tab=closed" className="rounded-lg px-3.5 py-2 text-[13px] font-medium text-[#374151]">
-            Closed <span className="text-[#5b6472]">{closedCount}</span>
-          </Link>
-          <Link to="/pipeline/nurture" className="rounded-lg px-3.5 py-2 text-[13px] font-medium text-[#374151]">
-            Nurture <span className="text-[#5b6472]">{nurtureCount}</span>
-          </Link>
         </nav>
-        <div className="flex flex-wrap gap-[18px] px-1.5 text-[13px] text-[#374151]">
-          <span>
-            <strong>{formatCompactCurrency(stats.volume)}</strong> volume
-          </span>
-          <span>
-            <strong>{stats.closingThisMonth}</strong> closing this month
-          </span>
-          <span>
-            <strong>{stats.avgDays ?? 0}d</strong> avg in stage
-          </span>
-        </div>
         <span className="flex-1" />
-        <SearchBox value={search} onChange={setSearch} placeholder="Search name, address, loan #" />
+        <span className="text-[13px] text-[#6b7280]">Find</span>
+        <SearchBox value={search} onChange={setSearch} placeholder="Name, address, lender #" />
+        <button type="button" aria-pressed={priorityOnly} onClick={() => setPriorityOnly((p) => !p)} className={cn('flex h-10 items-center gap-1.5 rounded-lg border px-3 text-[13px] font-semibold', priorityOnly ? 'border-navy bg-navy text-white' : 'border-[#d8dde5] bg-white text-[#111827]')} title="Show only starred files">
+          <StarIcon className={cn('size-3.5', priorityOnly ? 'fill-white' : 'fill-[#111827]')} />
+          Priority
+        </button>
         <Button onClick={() => openNewLead({ purpose: NEW_LEAD_PURPOSE[id] })}>
           <PlusIcon />
           New lead
@@ -145,8 +141,20 @@ function Board({ id }: { id: BoardId }) {
             ))}
           </div>
         )}
+        <span className="text-[13px] font-semibold text-[#4b5563]">Lead type:</span>
         <TypeChips files={mine} value={type} onChange={setType} />
         <span className="flex-1" />
+        <span className="flex gap-3 px-1 text-xs text-[#4b5563]">
+          <span>
+            <strong className="text-[#111827]">{formatCompactCurrency(stats.volume)}</strong> volume
+          </span>
+          <span>
+            <strong className="text-[#111827]">{stats.closingThisMonth}</strong> closing this month
+          </span>
+          <span>
+            <strong className="text-[#111827]">{stats.avgDays ?? 0}d</strong> avg in stage
+          </span>
+        </span>
         {QUICK_FILTERS.map((q) => (
           <button key={q.id} type="button" aria-pressed={quick.has(q.id)} onClick={() => toggleQuick(q.id)} className={cn('rounded-lg border px-3 py-[7px] text-xs font-semibold', quick.has(q.id) ? 'border-[#1d5fc4] bg-[#e8f0fd] text-[#1d4fa3]' : 'border-[#d8dde5] bg-white text-[#374151]')}>
             {q.label}
@@ -163,7 +171,6 @@ function Board({ id }: { id: BoardId }) {
           ))}
         </div>
       </div>
-      <p className="text-xs text-[#5b6472]">★ Priority files sort to the top of each stage, then the longest in stage. Drag a card to another stage; it starts that stage at step 1.</p>
 
       {/* Phone: stage tabs, one column at a time */}
       <div className="flex gap-1.5 overflow-x-auto md:hidden" role="tablist" aria-label="Stages">
@@ -219,7 +226,7 @@ function BoardColumns({
   return (
     <DndContext sensors={sensors} onDragStart={({ active }) => setActiveId(String(active.id))} onDragCancel={() => setActiveId(null)} onDragEnd={onDragEnd}>
       <div className="overflow-x-auto">
-        <div className="grid grid-cols-1 items-start gap-2.5 md:min-w-[1200px] md:[grid-template-columns:repeat(var(--cols),minmax(0,1fr))]" style={{ ["--cols" as string]: columns.length }}>
+        <div className="grid grid-cols-1 items-start gap-2.5 md:[grid-template-columns:repeat(var(--cols),minmax(236px,1fr))]" style={{ ["--cols" as string]: columns.length }}>
           {columns.map((c) => (
             <Column
               key={c.id}
@@ -251,18 +258,18 @@ function Column({ column, files, now, density, holdOpen, onHoldToggle, phoneHidd
         setNodeRef(el)
         refFn(el)
       }}
-      className={cn('flex-col rounded-xl bg-[#eaeef3] p-2', phoneHidden ? 'hidden md:flex' : 'flex', isOver && 'ring-2 ring-primary/50')}
+      className={cn('flex-col rounded-xl bg-[#edf1f6] p-2', phoneHidden ? 'hidden md:flex' : 'flex', isOver && 'ring-2 ring-primary/50')}
       aria-label={column.label}
     >
       <div className="px-1 pt-1 pb-1.5">
         <div className="flex items-baseline justify-between">
-          <span className="text-[13px] font-bold">{column.label}</span>
-          <span className="rounded-full bg-white px-2 text-xs font-semibold text-[#374151]">{files.length}</span>
+          <span className="text-[15px] font-bold">{column.label}</span>
+          <span className="text-[14px] font-semibold text-[#4b5563]">{files.length}</span>
         </div>
-        <div className="mt-0.5 text-[11px] text-[#4b5563]">{formatCompactCurrency(volume)}</div>
+        <div className="text-[13px] text-[#4b5563]">{formatCompactCurrency(volume)}</div>
       </div>
       {/* The cards scroll inside the column; the header stays put. */}
-      <div className="flex max-h-[calc(100svh-290px)] min-h-[120px] flex-col gap-2 overflow-y-auto pr-0.5">
+      <div className="flex max-h-[calc(100svh-240px)] min-h-[120px] flex-col gap-2 overflow-y-auto pr-0.5">
         {working.length === 0 && held.length === 0 && <p className="px-1 py-2 text-xs text-[#5b6472]">No files</p>}
         {working.map((f) => (
           <DraggableCard key={f.id} file={f} now={now} compact={density === 'compact'} />

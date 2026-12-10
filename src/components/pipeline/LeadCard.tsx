@@ -1,7 +1,8 @@
-// The one pipeline card (Pipeline redesign, Connor 2026-11-13), used on the
-// overview, the boards and anywhere a file shows as a card. The lead type's
-// color is a 3px L in the top-left corner with the type label inside it; the
-// card keeps a light border. Clicking the step line moves to the next step
+// The one pipeline card (Pipeline redesign, Connor 2026-11-13; restyled to his
+// mockup 2026-12-10), used on the overview, the boards and anywhere a file shows
+// as a card: name and star, pills (type in its color, time frame or closing
+// date), the step in blue with its bar, amount and days in stage (red when
+// stuck), then the next task. Clicking the step line moves to the next step
 // (with Undo); clicking the type label changes the type. Clicking the card
 // opens the file. All the wording comes from src/lib/pipeline/card.ts.
 import { useState } from 'react'
@@ -11,7 +12,7 @@ import { toast } from 'sonner'
 import { cn } from 'cn'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { useSetLeadType, useSetStep, useSetTimeline, type BoardFile } from '@/lib/api/board'
-import { amountLine, cardType, centralToday, daysInStage, OCCUPANCY_LABEL, readyChip, showsReady, stepInfo, timelineLine } from '@/lib/pipeline/card'
+import { amountLine, cardType, centralToday, daysInStage, OCCUPANCY_LABEL, readyChip, showsReady, stepInfo, STUCK_DAYS, timelineLine } from '@/lib/pipeline/card'
 import { customKind, parseCustomReady, TIMELINE_OPTIONS, timelineChoice } from '@/lib/pipeline/timeline'
 import { LEAD_TYPES, leadTypeInfo } from '@/lib/pipeline/leadType'
 import { NextActionTag } from '@/components/leads/NextActionTag'
@@ -29,12 +30,12 @@ const Star = () => (
 function TypeTag({ file, editable }: { file: BoardFile; editable: boolean }) {
   const setType = useSetLeadType()
   const t = leadTypeInfo(cardType(file))
-  const label = <span className="pl-1 text-[11px] font-extrabold tracking-[.03em] whitespace-nowrap" style={{ color: t.color }}>{t.label}</span>
+  const label = <span className="rounded-full px-2 py-0.5 text-[11px] font-bold whitespace-nowrap" style={{ color: t.color, background: `${t.color}17` }}>{t.label}</span>
   if (!editable) return label
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild {...stop}>
-        <button type="button" className="rounded hover:bg-muted/60" title="Change the loan type">
+        <button type="button" className="rounded-full hover:opacity-80" title="Change the loan type">
           {label}
         </button>
       </DropdownMenuTrigger>
@@ -65,12 +66,12 @@ function ReadyTag({ file, now, editable }: { file: BoardFile; now: Date; editabl
   const [typing, setTyping] = useState<string | null>(null)
   const choice = timelineChoice(file.timeline)
   const label = chip ? (
-    <span className={cn('inline-flex max-w-full items-center gap-1 truncate rounded px-1.5 py-0.5 text-[11px] font-semibold', chip.now ? 'bg-emerald-50 text-emerald-800' : 'bg-indigo-50 text-indigo-900')}>
+    <span className={cn('inline-flex max-w-full items-center gap-1 truncate rounded-full px-2 py-0.5 text-[11px] font-semibold', chip.now ? 'bg-emerald-50 text-emerald-800' : 'bg-[#eef1f5] text-[#374151]')}>
       {chip.label}
       {chip.detail && <span className="font-normal opacity-75">· {chip.detail}</span>}
     </span>
   ) : (
-    <span className="rounded border border-dashed border-[#d1d5db] px-1.5 py-0.5 text-[11px] text-muted-foreground">Time frame?</span>
+    <span className="rounded-full border border-dashed border-[#d1d5db] px-2 py-0.5 text-[11px] text-muted-foreground">Time frame?</span>
   )
   if (!editable) return chip ? label : null
   const pick = (timeline: string | null, readyOn?: string) => setTimeline.mutate({ id: file.id, timeline, readyOn }, { onError: (e) => toast.error(e.message) })
@@ -104,7 +105,7 @@ function ReadyTag({ file, now, editable }: { file: BoardFile; now: Date; editabl
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild {...stop}>
-        <button type="button" className="min-w-0 self-start rounded text-left hover:opacity-80" title="When they expect to be ready">
+        <button type="button" className="min-w-0 rounded-full text-left hover:opacity-80" title="When they expect to be ready">
           {label}
         </button>
       </DropdownMenuTrigger>
@@ -181,7 +182,10 @@ export function LeadCard({ file, compact, mini, now, className, dragging }: Lead
   }
 
   const amount = amountLine(file)
-  const when = timelineLine(file)
+  const late = !showsReady(file)
+  // Under contract and later: "Closes Dec 19" is a pill; earlier the dates line stays (approved / expires).
+  const when = late ? null : timelineLine(file)
+  const stuck = days > STUCK_DAYS
   return (
     <div
       role="link"
@@ -189,64 +193,60 @@ export function LeadCard({ file, compact, mini, now, className, dragging }: Lead
       onClick={open}
       onKeyDown={(e) => e.key === 'Enter' && open()}
       className={cn(
-        'relative flex cursor-pointer flex-col rounded-[10px] border border-[#dfe4ea] text-[#111827] shadow-[0_1px_2px_rgba(16,24,40,.04)] hover:border-primary/40',
-        mini ? 'gap-1.5 px-2.5 py-2' : 'gap-2 px-[11px] py-2.5',
+        'relative flex cursor-pointer flex-col rounded-xl border border-[#e3e8ef] text-[#111827] shadow-[0_1px_2px_rgba(16,24,40,.05)] hover:border-primary/40',
+        mini ? 'gap-1.5 px-2.5 py-2' : 'gap-2 px-3 py-2.5',
         onHold ? 'bg-[#f3f4f6]' : 'bg-white',
         dragging && 'opacity-60',
         className,
       )}
     >
-      <div aria-hidden className="pointer-events-none absolute -top-px -left-px h-[26px] w-14 rounded-tl-[10px] border-t-[3px] border-l-[3px]" style={{ borderColor: t.color }} />
       <div className="flex items-center gap-1.5">
-        <TypeTag file={file} editable={!mini} />
-        {file.occupancy && <span className="truncate text-[11px] text-[#4b5563]">· {OCCUPANCY_LABEL[file.occupancy] ?? file.occupancy}</span>}
-        <span className="flex-1" />
-        {file.priority && <Star />}
+        <p className={cn('min-w-0 flex-1 truncate font-bold', mini ? 'text-sm' : 'text-[15px]')}>{file.name}</p>
         {onHold && <span className="rounded bg-[#e5e9ef] px-1.5 py-0.5 text-[10px] font-bold text-[#374151]">ON HOLD</span>}
+        {file.priority && <Star />}
       </div>
-      <div className="min-w-0">
-        <p className={cn('truncate font-bold', mini ? 'text-sm' : 'text-[15px]')}>{file.name}</p>
-        {amount && <p className="text-xs text-[#4b5563]">{amount}</p>}
+      <div className="flex flex-wrap items-center gap-1">
+        <TypeTag file={file} editable={!mini} />
+        {file.occupancy && file.occupancy !== 'primary' && <span className="rounded-full bg-[#eef1f5] px-2 py-0.5 text-[11px] font-semibold text-[#374151]">{OCCUPANCY_LABEL[file.occupancy] ?? file.occupancy}</span>}
+        {late && file.closingDate && <span className="rounded-full bg-[#eef1f5] px-2 py-0.5 text-[11px] font-semibold text-[#374151]">Closes {shortDay(file.closingDate)}</span>}
+        {!late && <ReadyTag file={file} now={now} editable={!mini} />}
       </div>
       {step && (
         <div>
-          <div className="flex items-baseline justify-between gap-2 text-xs">
-            {mini ? (
-              <span className="min-w-0 truncate text-[#374151]">
-                Step {step.n} of {step.total} · {step.name}
-              </span>
-            ) : (
-              <button type="button" {...stop} onClick={(e) => (e.stopPropagation(), advance())} disabled={setStep.isPending || step.n >= step.total} className="min-w-0 truncate text-left text-[#374151] hover:text-primary hover:underline disabled:no-underline disabled:hover:text-[#374151]" title={step.n < step.total ? 'Mark this step done and move to the next' : 'Last step of this stage'}>
-                Step {step.n} of {step.total} · {step.name}
-              </button>
-            )}
-            <span className="shrink-0 text-[#4b5563] tabular-nums">{days}d in stage</span>
-          </div>
-          <div className="mt-1 flex gap-[3px]" aria-hidden>
+          {mini ? (
+            <p className="truncate text-xs font-semibold text-primary">
+              Step {step.n} of {step.total} · {step.name}
+            </p>
+          ) : (
+            <button type="button" {...stop} onClick={(e) => (e.stopPropagation(), advance())} disabled={setStep.isPending || step.n >= step.total} className="text-left text-[13px] leading-snug font-semibold text-primary hover:underline disabled:no-underline" title={step.n < step.total ? 'Mark this step done and move to the next' : 'Last step of this stage'}>
+              Step {step.n} of {step.total} · {step.name}
+            </button>
+          )}
+          <div className="mt-1.5 flex gap-[3px]" aria-hidden>
             {Array.from({ length: step.total }, (_, i) => (
-              <span key={i} className="h-1 flex-1 rounded-full" style={{ background: i < step.n ? t.color : '#e5e9ef' }} />
+              <span key={i} className={cn('h-1 flex-1 rounded-full', i < step.n ? 'bg-primary' : 'bg-[#e5e9ef]')} />
             ))}
           </div>
         </div>
       )}
-      {leadTag && (
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-          <NextActionTag loanId={file.id} value={file.nextAction ?? null} manual={file.nextActionManual} editable={!mini} />
-          <span className="flex-1" />
-          <span className="shrink-0 text-[#4b5563] tabular-nums">{days}d in stage</span>
-        </div>
-      )}
-      {!step && !leadTag && <p className="text-xs text-[#4b5563]">{days}d in stage</p>}
-      {showsReady(file) && <ReadyTag file={file} now={now} editable={!mini} />}
+      {leadTag && <NextActionTag loanId={file.id} value={file.nextAction ?? null} manual={file.nextActionManual} editable={!mini} />}
+      <div className="flex items-baseline justify-between gap-2 text-[13px]">
+        <span className="min-w-0 truncate text-[#4b5563]">{amount ?? ''}</span>
+        <span className={cn('shrink-0 tabular-nums', stuck ? 'font-bold text-[#b4372c]' : 'text-[#4b5563]')}>{days}d in stage</span>
+      </div>
       {leadTag && file.lastContactAt !== undefined && (
         <p className={cn('text-xs', contactIsStale(file.lastContactAt, now) ? 'text-[#b4372c]' : 'text-[#4b5563]')}>{lastContactLabel(file.lastContactAt, now)}</p>
       )}
       {!mini && when && <p className="text-xs text-[#4b5563]">{when}</p>}
       {!mini && file.nextTask && (
-        <p className="truncate text-xs text-[#374151]">
-          <span className="font-semibold">Next:</span> {file.nextTask.title}
+        <p className="flex items-center gap-1.5 truncate border-t border-[#eef1f5] pt-2 text-[13px] text-[#374151]">
+          <span aria-hidden className="size-3 shrink-0 rounded-[3px] border border-[#6b7280]" />
+          <span className="truncate">{file.nextTask.title}</span>
         </p>
       )}
     </div>
   )
 }
+
+/** "Dec 19" from YYYY-MM-DD. */
+const shortDay = (d: string) => new Date(`${d.slice(0, 10)}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })

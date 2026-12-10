@@ -20,8 +20,8 @@ export function TypeChips({ files, value, onChange }: { files: CardFile[]; value
             type="button"
             aria-pressed={on}
             onClick={() => onChange(on ? null : t.id)}
-            className="rounded-full px-[11px] py-[5px] text-xs font-bold"
-            style={{ border: `1.5px solid ${t.color}`, background: on ? t.color : '#fff', color: on ? '#fff' : t.color, opacity: n || on ? 1 : 0.45 }}
+            className="rounded-full px-3 py-[5px] text-[13px] font-semibold"
+            style={{ background: on ? t.color : `${t.color}17`, color: on ? '#fff' : t.color, opacity: n || on ? 1 : 0.45 }}
           >
             {t.label} <span className="font-semibold">{n}</span>
           </button>
