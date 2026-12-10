@@ -2,7 +2,7 @@ import type * as React from 'react'
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { UserCheckIcon, XIcon } from 'lucide-react'
+import { ContactRoundIcon, UserCheckIcon, XIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from 'cn'
 import { Button } from '@/components/ui/button'
@@ -19,6 +19,8 @@ import type { ContactSummary } from '@/lib/api/types'
 import { useAuth } from '@/lib/auth/context'
 import { formatPhone, fullName } from '@/lib/pipeline/helpers'
 import { PURPOSES, purposeLabel, stageLabel, type LoanPurpose } from '@/lib/pipeline/stages'
+import { FEATURES } from '@/lib/features'
+import { fromPicker, readVCards, type PhoneContact } from '@/lib/contacts/vcard'
 import type { NewLeadPreset } from './new-lead-context'
 
 interface FormState {
@@ -251,6 +253,37 @@ export function NewLeadDialog({ open, onOpenChange, preset = null }: { open: boo
     )
   }
 
+  // Import contact (Connor's mockup, 2026-12-10): the phone's contact picker where it has one, else a shared contact card (.vcf).
+  const cardInput = useRef<HTMLInputElement>(null)
+  const [cards, setCards] = useState<PhoneContact[]>([])
+  const fillFromContact = (c: PhoneContact) => {
+    setCards([])
+    setExisting(null)
+    setForm((f) => ({ ...f, firstName: c.firstName, lastName: c.lastName, phone: c.phone, email: c.email, referralSource: f.referralSource || 'Phone contact' }))
+    toast.success(`${[c.firstName, c.lastName].filter(Boolean).join(' ') || 'Contact'} filled in. Check it, then save.`)
+  }
+  const importContact = async () => {
+    const picker = (navigator as Navigator & { contacts?: { select: (p: string[], o: { multiple: boolean }) => Promise<{ name?: string[]; tel?: string[]; email?: string[] }[]> } }).contacts
+    if (picker) {
+      try {
+        const [c] = await picker.select(['name', 'tel', 'email'], { multiple: false })
+        if (c) fillFromContact(fromPicker(c))
+      } catch {
+        // Closed without picking.
+      }
+      return
+    }
+    cardInput.current?.click()
+  }
+  const readCard = async (file: File | undefined) => {
+    if (cardInput.current) cardInput.current.value = ''
+    if (!file) return
+    const found = readVCards(await file.text())
+    if (found.length === 0) return toast.error("That file has no contact in it. In Contacts, open the person, tap Share Contact, then Save to Files.")
+    if (found.length === 1) return fillFromContact(found[0])
+    setCards(found)
+  }
+
   const memberOptions = (members.data ?? []).map((m) => ({ value: m.id, label: m.name }))
 
   return (
@@ -309,12 +342,33 @@ export function NewLeadDialog({ open, onOpenChange, preset = null }: { open: boo
               </Button>
             </div>
           ) : (
+            <>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button type="button" variant="outline" size="sm" onClick={() => void importContact()}>
+                <ContactRoundIcon />
+                Import contact
+              </Button>
+              <span className="text-xs text-muted-foreground">From your phone: name, phone and email. On iPhone, share the contact to Files first (Contacts → Share Contact → Save to Files).</span>
+              <input ref={cardInput} type="file" accept=".vcf,text/vcard,text/x-vcard,text/directory" className="hidden" aria-label="Contact card" onChange={(e) => void readCard(e.target.files?.[0])} />
+            </div>
+            {cards.length > 0 && (
+              <div className="space-y-1 rounded-lg border p-2">
+                <p className="text-xs font-medium text-muted-foreground">That card has {cards.length} people. Pick one:</p>
+                {cards.map((c, i) => (
+                  <button key={i} type="button" onClick={() => fillFromContact(c)} className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted">
+                    <span className="font-medium">{[c.firstName, c.lastName].filter(Boolean).join(' ') || 'No name'}</span>
+                    <span className="truncate text-xs text-muted-foreground">{[formatPhone(c.phone), c.email].filter(Boolean).join(' · ')}</span>
+                  </button>
+                ))}
+              </div>
+            )}
             <FormGrid className="lg:grid-cols-4">
               <Input label="First name" value={form.firstName} onChange={set('firstName')} required span={2} autoFocus error={submitted ? errors.firstName : undefined} />
               <Input label="Last name" value={form.lastName} onChange={set('lastName')} required span={2} error={submitted ? errors.lastName : undefined} />
               <Input label="Phone" type="tel" autoComplete="off" value={form.phone} onChange={set('phone')} span={2} error={submitted ? errors.contact : undefined} />
               <Input label="Email" type="email" autoComplete="off" value={form.email} onChange={set('email')} span={2} />
             </FormGrid>
+            </>
           )}
 
           {!existing && suggestions.length > 0 && (
@@ -367,6 +421,7 @@ export function NewLeadDialog({ open, onOpenChange, preset = null }: { open: boo
             <ToggleChip label="Start prequal call after saving" pressed={startPrequal} onChange={setStartPrequal} />
             {ghl.data?.ready && <ToggleChip label="Add to GoHighLevel after saving" pressed={addToGhl} onChange={setAddToGhl} />}
             {ghl.data?.ready && <ToggleChip label="Text application link after saving" pressed={sendApplication} onChange={setSendApplication} />}
+            {!FEATURES.ghl && <ToggleChip label="Copy application link after saving" pressed={sendApplication} onChange={setSendApplication} />}
           </div>
           {forOther && access.data?.ready && (
             <label className="flex cursor-pointer items-center gap-2 text-sm">

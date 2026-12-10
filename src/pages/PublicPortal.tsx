@@ -66,16 +66,20 @@ export function DocProgress({ items }: { items: UploadItem[] }) {
   )
 }
 
-export function LettersAndHomes({ view, call, onChanged, onExpired }: { view: PortalView; call: PortalCall; onChanged: () => void; onExpired: () => void }) {
+export function LettersAndHomes({ view, call, onChanged, onExpired, shared }: { view: PortalView; call: PortalCall; onChanged: () => void; onExpired: () => void; shared?: boolean }) {
   const [asking, setAsking] = useState(false)
   const homes = view.homes
   return (
     <>
-      <section className="space-y-3" aria-labelledby="portal-letters">
-        <h2 id="portal-letters" className="text-lg font-bold tracking-tight">
-          My letters & estimates
+      <section className={shared ? 'space-y-2' : 'space-y-3'} aria-labelledby="portal-letters">
+        <h2 id="portal-letters" className={shared ? 'text-sm font-semibold tracking-wide text-muted-foreground uppercase' : 'text-lg font-bold tracking-tight'}>
+          {shared ? 'Shared with you' : 'My letters & estimates'}
         </h2>
-        {homes.every((h) => h.docs.length === 0) ? (
+        {shared && homes.some((h) => h.docs.length > 0) ? (
+          <div className={card}>
+            {homes.filter((h) => h.docs.length > 0).map((h) => <HomeDocs key={`${h.propertyId}-${h.address}`} home={h} call={call} onExpired={onExpired} flat />)}
+          </div>
+        ) : homes.every((h) => h.docs.length === 0) ? (
           <p className={`${card} text-sm text-muted-foreground`}>Nothing here yet. When your loan officer shares a pre-approval letter or a payment estimate with you, it shows up here.</p>
         ) : (
           homes.filter((h) => h.docs.length > 0).map((h) => <HomeDocs key={`${h.propertyId}-${h.address}`} home={h} call={call} onExpired={onExpired} />)
@@ -134,7 +138,8 @@ function RequestChip({ status }: { status: keyof typeof REQUEST_STATUS_LABEL }) 
   return <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${tone}`}>{REQUEST_STATUS_LABEL[status]}</span>
 }
 
-function HomeDocs({ home, call, onExpired }: { home: PortalHome; call: PortalCall; onExpired: () => void }) {
+/** A home's shared PDFs. `flat` = rows only, each naming the home (MyHome's Shared with you card). */
+export function HomeDocs({ home, call, onExpired, flat }: { home: PortalHome; call: PortalCall; onExpired: () => void; flat?: boolean }) {
   const [opening, setOpening] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const open = async (id: string) => {
@@ -156,15 +161,18 @@ function HomeDocs({ home, call, onExpired }: { home: PortalHome; call: PortalCal
     else window.location.href = r.body.url
   }
   return (
-    <div className={card}>
-      <p className="font-semibold">{home.address}</p>
-      <ul className="mt-2 divide-y">
+    <div className={flat ? '' : card}>
+      {!flat && <p className="font-semibold">{home.address}</p>}
+      <ul className={flat ? 'divide-y' : 'mt-2 divide-y'}>
         {home.docs.map((d) => (
           <li key={d.id}>
             <button type="button" onClick={() => void open(d.id)} disabled={opening != null} className="flex w-full items-center gap-3 py-2.5 text-left disabled:opacity-60">
               {opening === d.id ? <Loader2Icon className="size-5 shrink-0 animate-spin text-primary" /> : <FileTextIcon className="size-5 shrink-0 text-primary" />}
               <span className="min-w-0 flex-1">
-                <span className="block text-sm font-medium">{PUBLISHED_KIND_LABEL[d.kind]}</span>
+                <span className="block text-sm font-medium">
+                  {PUBLISHED_KIND_LABEL[d.kind]}
+                  {flat && home.address ? <span className="font-normal text-muted-foreground"> · {home.address}</span> : null}
+                </span>
                 <span className="block text-xs text-muted-foreground">{new Date(d.publishedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })} · PDF</span>
               </span>
               <span className="text-sm font-medium text-primary">Open</span>

@@ -210,7 +210,8 @@ export function Items({ call, put, items, portal, onChanged, onExpired }: { call
   )
 }
 
-function ItemCard({ call, put = putSignedUpload, item, onChanged, onExpired }: { call: PortalCall; put?: UploadPut; item: UploadItem; onChanged: () => void; onExpired: () => void }) {
+/** One document item. `compact` = MyHome's To do row (Connor's mockup, 2026-12-10): the name and one Upload button. */
+export function ItemCard({ call, put = putSignedUpload, item, onChanged, onExpired, compact }: { call: PortalCall; put?: UploadPut; item: UploadItem; onChanged: () => void; onExpired: () => void; compact?: boolean }) {
   const input = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -248,6 +249,32 @@ function ItemCard({ call, put = putSignedUpload, item, onChanged, onExpired }: {
     onChanged()
   }
 
+  const picker = <input ref={input} type="file" multiple accept={[...ALLOWED_TYPES, 'image/*'].join(',')} className="hidden" onChange={(e) => void upload(e.target.files)} aria-label={`Files for ${item.label}`} />
+  if (compact)
+    return (
+      <article className={`rounded-xl border p-4 ${done || received ? 'border-border bg-white' : attention ? 'border-red-300 bg-red-50/60' : 'border-amber-300 bg-amber-50'}`}>
+        <div className="flex items-center gap-3">
+          <div className="min-w-0 flex-1">
+            <h3 className="font-semibold break-words">{item.label}</h3>
+            {(done || received) && <p className="flex items-center gap-1 text-sm text-emerald-700"><CheckCircle2Icon className="size-3.5" />{borrowerDocStatus(item.status)}</p>}
+            {!done && !received && item.instructions && <p className="mt-0.5 text-sm text-muted-foreground">{item.instructions}</p>}
+            {!done && !received && item.dueOn && <p className="mt-0.5 text-xs text-muted-foreground">Needed by {new Date(`${item.dueOn}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</p>}
+          </div>
+          {!done && (
+            <>
+              {picker}
+              <button type="button" disabled={!!busy} onClick={() => input.current?.click()} aria-label={`Upload: ${item.label}`} className={`flex h-10 shrink-0 items-center gap-1.5 rounded-full px-4 text-sm font-semibold disabled:opacity-60 ${received ? 'border bg-white' : 'bg-primary text-white'}`}>
+                {busy ? <Loader2Icon className="size-4 animate-spin" /> : null}
+                {busy ? 'Uploading…' : received ? 'Add file' : attention ? 'Upload again' : 'Upload'}
+              </button>
+            </>
+          )}
+        </div>
+        {attention && item.rejectReason && <p className="mt-2 rounded-md bg-white/70 px-3 py-2 text-sm text-red-800">{item.rejectReason}</p>}
+        {error && <p className="mt-1.5 text-xs text-destructive">{error}</p>}
+      </article>
+    )
+
   return (
     <article className={`rounded-xl border-2 bg-white p-4 shadow-soft ${attention ? 'border-red-300' : done || received ? 'border-emerald-200' : 'border-transparent ring-1 ring-border'}`}>
       <div className="flex items-start gap-3">
@@ -280,7 +307,7 @@ function ItemCard({ call, put = putSignedUpload, item, onChanged, onExpired }: {
       )}
       {!done && (
         <>
-          <input ref={input} type="file" multiple accept={[...ALLOWED_TYPES, 'image/*'].join(',')} className="hidden" onChange={(e) => void upload(e.target.files)} aria-label={`Files for ${item.label}`} />
+          {picker}
           <button type="button" disabled={!!busy} onClick={() => input.current?.click()} className={`mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-lg text-sm font-semibold disabled:opacity-60 ${received ? 'border bg-white' : 'bg-primary text-white'}`}>
             {busy ? <Loader2Icon className="size-4 animate-spin" /> : <CameraIcon className="size-4" />}
             {busy ?? (received ? 'Add another file' : attention ? 'Upload again' : 'Take a photo or choose a file')}

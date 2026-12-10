@@ -24,13 +24,16 @@ import { askLo, closedDocumentUrl, fetchClosed, fetchFile, fetchMe, fileCall, ha
 import { isSupabaseConfigured } from '@/lib/supabase'
 import type { MyHomeSignItem } from '../../supabase/functions/sign/rules'
 import { CODE_LENGTH, INVITE_TOKEN, cleanCode, emailLooksValid, type MyHomeClosed, type MyHomeMe } from '../../supabase/functions/myhome/rules'
-import { Items, LoCard } from './PublicUploadPage'
+import { ItemCard, LoCard } from './PublicUploadPage'
+import { InfoItemCard } from './InfoItemCard'
 import { MyAssetsSection } from './MyHomeAssets'
-import { DocumentsToSign, SignInMyHome } from './MyHomeSign'
+import { SignInMyHome } from './MyHomeSign'
 import { MyBudget } from './MyHomeBudget'
 import { HomeOptions } from './MyHomeOptions'
 import { NurtureFile } from './MyHomeGoals'
-import { LettersAndHomes, PortalHeader } from './PublicPortal'
+import { LettersAndHomes } from './PublicPortal'
+import { PORTAL_STEPS, type PortalView } from '../../supabase/functions/document-upload/portal'
+import { stillNeeded, type UploadItem } from '../../supabase/functions/document-upload/rules'
 
 type Screen = { kind: 'loading' } | { kind: 'signed_out'; note?: string } | { kind: 'off'; message: string } | { kind: 'home'; me: MyHomeMe }
 
@@ -273,14 +276,71 @@ function OpenFile({ loanId, onGone, onSignedOut }: { loanId: string; onGone: () 
         onSignedOut={onSignedOut}
       />
     )
+  // Connor's mockup (2026-12-10): progress bar, a To do list (sign and upload, one button each), what's done, Shared with you.
+  const reload = () => void load(false)
+  const row = (i: UploadItem) =>
+    i.questions ? <InfoItemCard key={i.id} call={call} item={i} onChanged={reload} onExpired={gone} /> : <ItemCard key={i.id} call={call} put={putMyHomeUpload} item={i} onChanged={reload} onExpired={gone} compact />
+  const todoSigns = view.sign.filter((x) => x.state === 'open')
+  const doneSigns = view.sign.filter((x) => x.state !== 'open')
+  const todo = view.items.filter((i) => stillNeeded(i.status))
+  const done = view.items.filter((i) => !stillNeeded(i.status))
   return (
     <>
-      <PortalHeader view={view.portal} />
-      <DocumentsToSign items={view.sign} onOpen={setSigning} />
-      <Items call={call} put={putMyHomeUpload} items={view.items} portal onChanged={() => void load(false)} onExpired={gone} />
-      <LettersAndHomes view={view.portal} call={call} onChanged={() => void load(false)} onExpired={gone} />
+      <LoanProgress view={view.portal} />
+      <section className="space-y-2" aria-labelledby="myhome-todo">
+        <h2 id="myhome-todo" className={eyebrow}>To do</h2>
+        {todoSigns.length + todo.length === 0 && <p className={`${card} text-sm text-muted-foreground`}>Nothing is needed from you right now. We'll put it here when something is.</p>}
+        {todoSigns.map((x) => <SignRow key={x.signerId} item={x} onOpen={setSigning} />)}
+        {todo.map(row)}
+      </section>
+      {doneSigns.length + done.length > 0 && (
+        <section className="space-y-2" aria-labelledby="myhome-done">
+          <h2 id="myhome-done" className={eyebrow}>Sent in</h2>
+          {doneSigns.map((x) => <SignRow key={x.signerId} item={x} onOpen={setSigning} />)}
+          {done.map(row)}
+        </section>
+      )}
+      <LettersAndHomes view={view.portal} call={call} onChanged={reload} onExpired={gone} shared />
+      <p className="rounded-xl border border-dashed border-muted-foreground/40 px-4 py-3 text-sm text-muted-foreground">After closing this becomes your home dashboard: value check-ups, equity, refi checks, start a new loan.</p>
       <LoCard lo={view.lo} />
     </>
+  )
+}
+
+const eyebrow = 'text-sm font-semibold tracking-wide text-muted-foreground uppercase'
+
+/** "Loan progress · Conditions" with a bar (where the loan stands, one line). */
+function LoanProgress({ view }: { view: PortalView }) {
+  const at = Math.max(0, PORTAL_STEPS.findIndex((x) => x.id === view.step))
+  const pct = Math.round(((at + 1) / PORTAL_STEPS.length) * 100)
+  return (
+    <section className="rounded-xl border bg-white p-4 shadow-soft" aria-labelledby="myhome-progress">
+      <div className="flex items-baseline justify-between gap-3">
+        <h2 id="myhome-progress" className="font-semibold">Loan progress</h2>
+        <span className="text-sm font-semibold">{PORTAL_STEPS[at].label}</span>
+      </div>
+      <div className="mt-2 h-2 overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={`Step ${at + 1} of ${PORTAL_STEPS.length}`}>
+        <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${pct}%` }} />
+      </div>
+      {view.stepMessage && <p className="mt-2 text-sm text-muted-foreground">{view.stepMessage}</p>}
+    </section>
+  )
+}
+
+/** A document to sign: yellow with Sign while it waits, white once signed. */
+function SignRow({ item, onOpen }: { item: MyHomeSignItem; onOpen: (i: MyHomeSignItem) => void }) {
+  const open = item.state === 'open'
+  const label = open ? 'Sign' : item.state === 'signed' ? 'Open' : 'Get copy'
+  return (
+    <article className={`flex items-center gap-3 rounded-xl border p-4 ${open ? 'border-amber-300 bg-amber-50' : 'bg-white'}`}>
+      <div className="min-w-0 flex-1">
+        <h3 className="font-semibold break-words">{item.title}</h3>
+        {!open && <p className="flex items-center gap-1 text-sm text-emerald-700"><CheckIcon className="size-3.5" />{item.state === 'signed' ? 'You signed it. Waiting for the finished copy.' : 'Signed by everyone'}</p>}
+      </div>
+      <button type="button" aria-label={`${label}: ${item.title}`} onClick={() => onOpen(item)} className={`h-10 shrink-0 rounded-full px-4 text-sm font-semibold ${open ? 'bg-primary text-white' : 'border bg-white'}`}>
+        {label}
+      </button>
+    </article>
   )
 }
 
@@ -768,6 +828,10 @@ const HEADLINE = { active: "Here's where your loan stands.", nurture: "You're ge
 /** "connor" → "Connor" (names are sometimes typed in lower case). */
 const firstNameOf = (name: string) => (name ? name.charAt(0).toUpperCase() + name.slice(1) : '')
 
+/** "Closing Dec 19 · 1418 Willow Bend Dr" (an open loan's header), or '' with neither. */
+const openLine = (closingDate: string | null, address: string | null) =>
+  [closingDate && `Closing ${new Date(`${closingDate.slice(0, 10)}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`, address].filter(Boolean).join(' · ')
+
 /** "March 2021" from "2021-03-19". */
 const monthYear = (iso: string | null) => (iso ? new Date(`${iso.slice(0, 10)}T12:00:00`).toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) : null)
 
@@ -781,7 +845,7 @@ function Home({ me, preview, onSignOut, onReload }: { me: MyHomeMe; preview?: bo
   const closedLine = file?.view === 'closed' ? [monthYear(file.closingDate) && `Closed ${monthYear(file.closingDate)}`, file.loanLine].filter(Boolean).join(' · ') : ''
   return (
     <div className={`${preview ? '' : 'min-h-screen '}bg-[#F4F7FB] text-foreground`}>
-      <header className="bg-navy px-4 pt-5 pb-14">
+      <header className="bg-primary px-4 pt-5 pb-14">
         <div className="mx-auto max-w-2xl">
           <div className="flex items-center justify-between">
             <Brand small />
@@ -801,9 +865,9 @@ function Home({ me, preview, onSignOut, onReload }: { me: MyHomeMe; preview?: bo
             </>
           ) : (
             <>
-              <p className="mt-6 text-white/75">{first ? `Hi ${first},` : 'Hi,'}</p>
-              <h1 className="text-3xl leading-tight font-extrabold tracking-tight text-white">{file ? HEADLINE[file.view] : 'Welcome to MyHome.'}</h1>
-              {file?.view === 'closed' && closedLine && <p className="mt-1 text-white/75">{closedLine}</p>}
+              <p className="mt-6 text-xs font-semibold tracking-[0.12em] text-white/80 uppercase">MyHome with MPS</p>
+              <h1 className="mt-1 text-3xl leading-tight font-extrabold tracking-tight text-white">{first ? `Hi ${first}` : 'Hi'}</h1>
+              <p className="mt-1 text-white/85">{(file?.view === 'active' && openLine(file.closingDate, file.address)) || (file?.view === 'closed' ? closedLine : file ? HEADLINE[file.view] : 'Welcome to MyHome.')}</p>
             </>
           )}
           {me.files.length > 1 && (
