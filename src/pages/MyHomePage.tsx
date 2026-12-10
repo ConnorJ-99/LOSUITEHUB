@@ -20,7 +20,7 @@ import { amortization, loggedExtras, mortgageToday } from '@/lib/calc/amortizati
 import { homeValue } from '@/lib/calc/homeValue'
 import { todayIso } from '@/lib/dates'
 import { formatCurrency } from '@/lib/format'
-import { askLo, closedDocumentUrl, fetchClosed, fetchFile, fetchMe, fileCall, hasSession, putMyHomeUpload, recordExtraPayment, removeExtraPayment, setMyHomePreview, signIn, signOut, type MyHomeFileView } from '@/lib/myhome/api'
+import { askLo, closedDocumentUrl, fetchClosed, fetchFile, fetchMe, fileCall, hasSession, putMyHomeUpload, recordExtraPayment, removeExtraPayment, setMyHomePreview, signIn, signInWithPassword, signOut, type MyHomeFileView } from '@/lib/myhome/api'
 import { isSupabaseConfigured } from '@/lib/supabase'
 import type { MyHomeSignItem } from '../../supabase/functions/sign/rules'
 import { CODE_LENGTH, INVITE_TOKEN, cleanCode, emailLooksValid, type MyHomeClosed, type MyHomeMe } from '../../supabase/functions/myhome/rules'
@@ -46,7 +46,7 @@ export function MyHomePage() {
 
   const load = async (fresh: boolean) => {
     const r = await fetchMe(fresh)
-    if (r.status === 200 && r.body.files) return setScreen({ kind: 'home', me: { firstName: r.body.firstName ?? '', files: r.body.files, lo: r.body.lo ?? null } })
+    if (r.status === 200 && r.body.files) return setScreen({ kind: 'home', me: { firstName: r.body.firstName ?? '', files: r.body.files, lo: r.body.lo ?? null, limited: r.body.limited, applicationOpen: r.body.applicationOpen } })
     if (r.status === 403) {
       await signOut()
       return setScreen({ kind: 'off', message: r.body.error ?? 'This account is turned off.' })
@@ -96,7 +96,7 @@ export function MyHomePreview({ loanId }: { loanId: string }) {
   const [screen, setScreen] = useState<{ kind: 'loading' } | { kind: 'error'; message: string } | { kind: 'home'; me: MyHomeMe }>({ kind: 'loading' })
   const load = async () => {
     const r = await fetchMe(false)
-    if (r.status === 200 && r.body.files) return setScreen({ kind: 'home', me: { firstName: r.body.firstName ?? '', files: r.body.files, lo: r.body.lo ?? null } })
+    if (r.status === 200 && r.body.files) return setScreen({ kind: 'home', me: { firstName: r.body.firstName ?? '', files: r.body.files, lo: r.body.lo ?? null, limited: r.body.limited, applicationOpen: r.body.applicationOpen } })
     setScreen({ kind: 'error', message: r.body.error ?? 'The preview could not load. Try again.' })
   }
   useEffect(() => {
@@ -141,12 +141,25 @@ function SignIn({ note, onSignedIn }: { note?: string; onSignedIn: () => void })
   const invite = INVITE_TOKEN.test(typed) ? typed : null
   const [email, setEmail] = useState('')
   const [code, setCode] = useState('')
+  // A password: for an account they made themselves on the application (Connor, 2026-12-10).
+  const [way, setWay] = useState<'code' | 'password'>('code')
+  const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const byPassword = !invite && way === 'password'
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!emailLooksValid(email)) return setError('Type your email address.')
+    if (byPassword) {
+      if (!password) return setError('Type your password.')
+      setBusy(true)
+      setError(null)
+      const problem = await signInWithPassword(email, password)
+      setBusy(false)
+      if (problem) return setError(problem)
+      return onSignedIn()
+    }
     const c = cleanCode(code)
     if (!c) return setError(`Type the ${CODE_LENGTH}-digit MyHome code from your email.`)
     setBusy(true)
@@ -173,9 +186,18 @@ function SignIn({ note, onSignedIn }: { note?: string; onSignedIn: () => void })
           <div>
             <h2 className="text-2xl font-bold tracking-tight">{invite ? 'Create your account' : 'Sign in to MyHome'}</h2>
             <p className="mt-1 text-sm text-muted-foreground">
-              {invite ? `No password. Type your email and the ${CODE_LENGTH}-digit MyHome code from the same email.` : `No password. Use your email and the ${CODE_LENGTH}-digit MyHome code MPS Mortgage emailed you.`}
+              {invite ? `No password. Type your email and the ${CODE_LENGTH}-digit MyHome code from the same email.` : byPassword ? 'Use the email and password you picked when you started your application.' : `Use your email and the ${CODE_LENGTH}-digit MyHome code MPS Mortgage sent you.`}
             </p>
           </div>
+          {!invite && (
+            <div role="tablist" aria-label="Sign in with" className="flex gap-1 rounded-lg bg-[#e9edf2] p-1 text-sm">
+              {(['code', 'password'] as const).map((w) => (
+                <button key={w} type="button" role="tab" aria-selected={way === w} onClick={() => (setWay(w), setError(null))} className={`flex-1 rounded-md py-2 font-semibold ${way === w ? 'bg-white shadow-sm' : 'text-muted-foreground'}`}>
+                  {w === 'code' ? 'MyHome code' : 'Password'}
+                </button>
+              ))}
+            </div>
+          )}
           {note && <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">{note}</p>}
           <div>
             <label className="block text-sm font-semibold" htmlFor="myhome-email">
@@ -183,6 +205,15 @@ function SignIn({ note, onSignedIn }: { note?: string; onSignedIn: () => void })
             </label>
             <input id="myhome-email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} aria-invalid={!!error} className={field} />
           </div>
+          {byPassword ? (
+            <div>
+              <label className="block text-sm font-semibold" htmlFor="myhome-password">
+                Password
+              </label>
+              <input id="myhome-password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} aria-invalid={!!error} className={field} />
+              <p className="mt-1.5 text-sm text-muted-foreground">Forgot it? Ask your loan officer for your MyHome code and sign in with that.</p>
+            </div>
+          ) : (
           <div>
             <label className="block text-sm font-semibold" htmlFor="myhome-code">
               MyHome code
@@ -199,8 +230,9 @@ function SignIn({ note, onSignedIn }: { note?: string; onSignedIn: () => void })
             />
             <p className="mt-1.5 text-sm text-muted-foreground">Can't find it? Ask your loan officer to send it again.</p>
           </div>
+          )}
           {error && <p className="text-sm text-destructive">{error}</p>}
-          <button type="submit" disabled={busy || !email.trim() || !code.trim()} className={primaryButton}>
+          <button type="submit" disabled={busy || !email.trim() || !(byPassword ? password : code.trim())} className={primaryButton}>
             {busy ? 'One moment…' : invite ? 'Create my MyHome account' : 'Sign in'}
           </button>
           <div className="flex gap-3 rounded-xl border bg-white p-4 text-sm text-muted-foreground">
@@ -889,6 +921,15 @@ function Home({ me, preview, onSignOut, onReload }: { me: MyHomeMe; preview?: bo
         </div>
       </header>
       <main className="mx-auto -mt-8 max-w-2xl space-y-4 px-4">
+        {me.applicationOpen && (
+          <a href="/apply" className="flex items-center gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 shadow-soft">
+            <span className="min-w-0 flex-1">
+              <span className="block font-bold">Finish your mortgage application</span>
+              <span className="block text-sm text-muted-foreground">Your answers are saved. Pick up where you left off.</span>
+            </span>
+            <span className="shrink-0 rounded-full bg-primary px-4 py-2 text-sm font-semibold text-white">Continue</span>
+          </a>
+        )}
         {file?.view === 'active' ? (
           // key: picking another loan starts its view fresh.
           <OpenFile key={file.loanId} loanId={file.loanId} onGone={onReload} onSignedOut={onSignOut} />
@@ -915,8 +956,8 @@ function Home({ me, preview, onSignOut, onReload }: { me: MyHomeMe; preview?: bo
           </>
         )}
         {/* My assets are the person's, on every file (a Nurture file shows them with its goals). */}
-        {file && file.view !== 'nurture' && <MyAssetsSection key={`assets-${file.loanId}`} />}
-        {file && file.view !== 'nurture' && <MyBudget key={`budget-${file.loanId}`} />}
+        {file && file.view !== 'nurture' && !me.limited && <MyAssetsSection key={`assets-${file.loanId}`} />}
+        {file && file.view !== 'nurture' && !me.limited && <MyBudget key={`budget-${file.loanId}`} />}
       </main>
       <Footer />
     </div>

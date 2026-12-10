@@ -3,13 +3,13 @@
 // own), Renew and Turn off, plus the home requests they sent from the portal.
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
-import { CopyIcon, HomeIcon, MailIcon, MessageSquareIcon, PlusIcon, PowerOffIcon, RefreshCwIcon, SendIcon } from 'lucide-react'
+import { CopyIcon, HomeIcon, LinkIcon, MailIcon, MessageSquareIcon, PlusIcon, PowerOffIcon, RefreshCwIcon, SendIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from 'cn'
 import { Button } from '@/components/ui/button'
 import { Card, confirmAction, CurrencyInput, copyText } from '@/components/shared'
 import { FEATURES } from '@/lib/features'
-import { askLabel, useHandleMyHomeAsk, useMyHomeAccounts, useMyHomeAsks, useCopyMyHomeCode, useSendMyHomeCode, useTurnOffMyHome, type MyHomeAccount, type MyHomeAsk } from '@/lib/api/myhome'
+import { askLabel, useHandleMyHomeAsk, useLinkMyHomeAccount, useMyHomeAccounts, useMyHomeAsks, useCopyMyHomeCode, useSendMyHomeCode, useTurnOffMyHome, type MyHomeAccount, type MyHomeAsk } from '@/lib/api/myhome'
 import { startNumbersUrl, useDraftMyHomeInvite, useDraftPortalInvite, useMakePortalLink, usePortalLinks, usePortalRequests, useSetRequestStatus, useTurnOffPortalLink, type PortalLink, type PortalRequest } from '@/lib/api/portal'
 import { useProfile } from '@/lib/api/settings'
 import type { LoanProfile } from '@/lib/api/types'
@@ -156,6 +156,7 @@ export function MyHomeLine({
   const busy = send.isPending || copyCode.isPending
   const off = useTurnOffMyHome()
   const draft = useDraftMyHomeInvite(loanId)
+  const link = useLinkMyHomeAccount()
   const hasEmail = !!person.email
   const live = !!account && account.status !== 'off'
   const url = myHomeUrl(window.location.origin)
@@ -173,6 +174,12 @@ export function MyHomeLine({
         : account.codeSentAt
           ? `Code ${FEATURES.ghl ? 'sent to GHL' : 'given out'} ${relativeTime(account.codeSentAt)}, not signed in yet`
           : FEATURES.ghl ? 'Code not sent to GHL yet' : 'Code not given out yet'
+  // They made it themselves on the application (Connor, 2026-12-10).
+  const madeWord = account?.selfMade ? (account.limited ? 'Made their own account · sees only this file · ' : 'Made their own account · ') : ''
+  const linkAll = async () => {
+    if (!account || !(await confirmAction(`Link all of ${name}'s files to their MyHome? They made this account themselves and the email wasn't checked, so only do this when you know it's really them. Linked, it shows every file they're on, and their assets and budget.`, { confirmLabel: 'Link all their files' }))) return
+    link.mutate(account.id, { onSuccess: () => toast.success(`${name}'s MyHome now shows all their files`), onError: (e) => toast.error(e.message) })
+  }
   const go = (newCode: boolean) =>
     !FEATURES.ghl
       ? copyCode.mutate({ contactId, firstName: person.firstName, newCode }, { onSuccess: (message) => void copyText(message, 'MyHome link and code'), onError: (e) => toast.error(e.message) })
@@ -195,9 +202,18 @@ export function MyHomeLine({
     <div className="flex flex-wrap items-center gap-1.5 rounded-md bg-muted/40 px-2 py-1.5">
       <HomeIcon className="size-3.5 text-primary" />
       <span className="text-xs font-semibold">MyHome</span>
-      <span className="mr-auto text-xs text-muted-foreground">{status}</span>
+      <span className="mr-auto text-xs text-muted-foreground">
+        {madeWord}
+        {status}
+      </span>
       {!readOnly && (
         <>
+          {live && account?.limited && (
+            <Button size="xs" variant="outline" disabled={link.isPending} onClick={() => void linkAll()} title="They made this account on the application; it sees only this file until you link it">
+              <LinkIcon />
+              Link all their files
+            </Button>
+          )}
           <Button
             size="xs"
             variant="outline"

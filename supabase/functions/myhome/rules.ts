@@ -225,6 +225,10 @@ export interface MyHomeMe {
   firstName: string
   files: (MyHomeFile & { label: string })[]
   lo: MyHomeLo | null
+  /** They made this account themselves and Connor hasn't linked it yet: this file only, no assets or budget. */
+  limited?: boolean
+  /** Their application from /apply is started but not sent: MyHome offers "Finish your application". */
+  applicationOpen?: boolean
 }
 
 /** The same words whether the email or the code is wrong, so the page never tells who has an account. */

@@ -16,6 +16,10 @@ export interface MyHomeAccount {
   codeSentAt: string | null
   invitedAt: string
   lastSignedInAt: string | null
+  /** They made it themselves on the application (Connor, 2026-12-10); the email wasn't checked. */
+  selfMade: boolean
+  /** Self-made and not linked yet: it sees only the file its application started. */
+  limited: boolean
 }
 
 const accountsKey = (contactIds: string[]) => ['myhomeAccounts', ...[...contactIds].sort()] as const
@@ -27,17 +31,33 @@ export function useMyHomeAccounts(contactIds: string[]) {
     enabled: contactIds.length > 0,
     retry: false,
     queryFn: async (): Promise<MyHomeAccount[] | null> => {
-      const r = await db().from('borrower_accounts').select('id, contact_id, status, code_sent_at, invited_at, last_signed_in_at').in('contact_id', contactIds)
+      const base = 'id, contact_id, status, code_sent_at, invited_at, last_signed_in_at'
+      // The self sign-up columns, once 20270318000000_myhome_self_signup.sql has run; else without them.
+      let r: { data: unknown; error: unknown } = await db().from('borrower_accounts').select(`${base}, self_made, linked_at`).in('contact_id', contactIds)
+      if (r.error) r = await db().from('borrower_accounts').select(base).in('contact_id', contactIds)
       if (r.error) return null
-      return (r.data as { id: string; contact_id: string; status: MyHomeAccount['status']; code_sent_at: string | null; invited_at: string; last_signed_in_at: string | null }[]).map((a) => ({
+      return (r.data as unknown as { id: string; contact_id: string; status: MyHomeAccount['status']; code_sent_at: string | null; invited_at: string; last_signed_in_at: string | null; self_made?: boolean; linked_at?: string | null }[]).map((a) => ({
         id: a.id,
         contactId: a.contact_id,
         status: a.status,
         codeSentAt: a.code_sent_at,
         invitedAt: a.invited_at,
         lastSignedInAt: a.last_signed_in_at,
+        selfMade: !!a.self_made,
+        limited: !!a.self_made && !a.linked_at,
       }))
     },
+  })
+}
+
+/** Lets a self-made account see every file the person is on (link_myhome_account()). */
+export function useLinkMyHomeAccount() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (accountId: string) => {
+      unwrap(await db().rpc('link_myhome_account', { p_account_id: accountId }))
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ['myhomeAccounts'] }),
   })
 }
 

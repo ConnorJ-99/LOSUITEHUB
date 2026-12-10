@@ -59,6 +59,19 @@ export async function signIn(v: { email: string; code?: string; invite?: string 
   return error ? 'Could not sign you in. Try again.' : null
 }
 
+/**
+ * Email + password: for an account the borrower made themselves on /apply
+ * (Connor, 2026-12-10). Signs in straight on the MyHome client. Returns the
+ * problem, or null. The function still refuses a team login.
+ */
+export async function signInWithPassword(email: string, password: string): Promise<string | null> {
+  const c = myHomeClient()
+  if (!c) return 'MyHome is not set up yet.'
+  const { error } = await c.auth.signInWithPassword({ email: email.trim().toLowerCase(), password })
+  if (!error) return null
+  return /invalid|credentials/i.test(error.message) ? "That email and password don't match. If your loan officer gave you a MyHome code, sign in with the code instead." : 'Could not sign you in. Try again.'
+}
+
 /** The signed-in borrower and their files. `fresh` = right after signing in (records the sign-in). */
 export const fetchMe = (fresh = false) => call<Partial<MyHomeMe>>({ action: 'me', fresh })
 

@@ -98,7 +98,15 @@ interface AccountRow {
   email?: string
   /** A team member's read-only preview: nothing is recorded. */
   preview?: boolean
+  /**
+   * An account the borrower made themselves on /apply (Connor, 2026-12-10),
+   * not linked by Connor yet: it sees only this file, and none of the
+   * person-wide pages (assets, budget). Undefined = every file.
+   */
+  onlyLoan?: string
 }
+
+const NOT_LINKED = 'Your loan officer will open this for you once your account is linked.'
 
 const event = async (db: SupabaseClient, a: Pick<AccountRow, 'id' | 'organization_id' | 'contact_id' | 'preview'>, kind: string, detail: Record<string, unknown> = {}, loanId: string | null = null) => {
   if (a.preview) return
@@ -228,12 +236,16 @@ async function signedIn(db: SupabaseClient, request: Request): Promise<AccountRo
   const user = u.data.user
   if (u.error || !user) return reply(401, { error: NOT_SIGNED_IN })
   if (user.app_metadata?.myhome !== true) return reply(403, { error: 'This is an MPS-HQ team login. MyHome is for borrowers.' })
-  const a = await db.from('borrower_accounts').select('id, organization_id, contact_id, user_id, status').eq('user_id', user.id).maybeSingle()
+  // select('*'): the self sign-up columns may not exist yet (before 20270318000000_myhome_self_signup.sql).
+  const a = await db.from('borrower_accounts').select('*').eq('user_id', user.id).maybeSingle()
   if (a.error) throw new Error(a.error.message)
-  const account = a.data as AccountRow | null
-  if (!account) return reply(401, { error: NOT_SIGNED_IN })
-  if (account.status === 'off') return reply(403, { error: TURNED_OFF, state: 'off' })
-  return { ...account, email: user.email ?? '' }
+  const row = a.data as (AccountRow & { self_made?: boolean; linked_at?: string | null; limited_to_loan_id?: string | null }) | null
+  if (!row) return reply(401, { error: NOT_SIGNED_IN })
+  if (row.status === 'off') return reply(403, { error: TURNED_OFF, state: 'off' })
+  const account: AccountRow = { id: row.id, organization_id: row.organization_id, contact_id: row.contact_id, user_id: row.user_id, status: row.status, email: user.email ?? '' }
+  // A missing file (deleted) leaves nothing to see, never everything.
+  if (row.self_made && !row.linked_at) account.onlyLoan = row.limited_to_loan_id ?? NOBODY
+  return account
 }
 
 interface LoanRow {
@@ -262,7 +274,7 @@ async function me(db: SupabaseClient, account: AccountRow, fresh: boolean, onlyL
     db.from('contacts').select('first_name').eq('id', account.contact_id).single(),
     db.from('loan_borrowers').select('loan_id').eq('contact_id', account.contact_id),
   ])
-  const loanIds = ((on.data ?? []) as { loan_id: string }[]).map((x) => x.loan_id).filter((id) => !onlyLoan || id === onlyLoan)
+  const loanIds = ((on.data ?? []) as { loan_id: string }[]).map((x) => x.loan_id).filter((id) => (!onlyLoan || id === onlyLoan) && (!account.onlyLoan || id === account.onlyLoan))
   const loans = loanIds.length
     ? ((await db.from('loans').select('id, stage, purpose, closing_date, created_at, assigned_lo_id, subject_property_id, mortgage_type, term_months, program_name').in('id', loanIds).eq('organization_id', account.organization_id)).data ?? []) as LoanRow[]
     : []
@@ -278,10 +290,14 @@ async function me(db: SupabaseClient, account: AccountRow, fresh: boolean, onlyL
     }),
   )
   const lo = files.length ? await loCard(db, account.organization_id, files[0].lo) : null
+  // Their latest application, when it's still being filled in (a preview never looks).
+  const app = account.preview ? null : await db.from('borrower_applications').select('status').eq('borrower_account_id', account.id).order('created_at', { ascending: false }).limit(1).maybeSingle()
   return {
     firstName: (person.data as { first_name: string } | null)?.first_name ?? '',
     files: files.map(({ lo: _lo, ...f }) => ({ ...f, label: fileLabel(f) })),
     lo,
+    ...(account.onlyLoan ? { limited: true } : {}),
+    ...((app?.data as { status: string } | null)?.status === 'in_progress' ? { applicationOpen: true } : {}),
   }
 }
 
@@ -303,6 +319,7 @@ interface OpenFile {
 /** The file in the request, when the signed-in person is a borrower on it and it has the view asked for (open: not nurture, closed or lost). */
 async function fileFor(db: SupabaseClient, account: AccountRow, loanId: unknown, want: MyHomeView): Promise<OpenFile | Response> {
   if (typeof loanId !== 'string' || !UUID.test(loanId)) return reply(404, { error: NOT_YOURS })
+  if (account.onlyLoan && loanId !== account.onlyLoan) return reply(404, { error: NOT_YOURS })
   const [on, loan] = await Promise.all([
     db.from('loan_borrowers').select('loan_id').eq('loan_id', loanId).eq('contact_id', account.contact_id).maybeSingle(),
     db.from('loans').select('id, organization_id, stage, purpose, assigned_lo_id').eq('id', loanId).eq('organization_id', account.organization_id).maybeSingle(),
@@ -1118,6 +1135,7 @@ Deno.serve(async (request) => {
     if (typeof body.action === 'string' && ASSET_ACTIONS.includes(body.action)) {
       const account = await signedIn(db, request)
       if (account instanceof Response) return account
+      if (account.onlyLoan) return reply(403, { error: NOT_LINKED })
       if (body.action === 'assets') return reply(200, await assetsView(db, account))
       if (body.action === 'asset_save') return await assetSave(db, account, body)
       return await assetRemove(db, account, body.assetId)
@@ -1125,6 +1143,7 @@ Deno.serve(async (request) => {
     if (typeof body.action === 'string' && BUDGET_ACTIONS.includes(body.action)) {
       const account = await signedIn(db, request)
       if (account instanceof Response) return account
+      if (account.onlyLoan) return reply(403, { error: NOT_LINKED })
       if (body.action === 'budget') return reply(200, await budgetView(db, account))
       return await budgetSave(db, account, body)
     }

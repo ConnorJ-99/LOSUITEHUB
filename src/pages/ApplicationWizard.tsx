@@ -1,12 +1,14 @@
 // The borrower application (Stage 5): phone-first, one short step at a time,
-// saved as they go. Used at /apply (standalone: progress kept on this device
-// with a resume code; submitting makes or matches the lead) and inside the
+// saved as they go. Used at /apply (account: after "Create your account", saved
+// to their MyHome account so any device can finish it; the older standalone
+// mode kept progress on one device with a resume code) and inside the
 // borrower portal (their file; any device after the email check). All checks
 // come from supabase/functions/apply/form.ts, the same ones the server runs.
 // No Social Security number is ever asked for; date of birth is.
 import { useEffect, useState } from 'react'
 import { CheckCircle2Icon, ChevronLeftIcon, Loader2Icon, PlusIcon, Trash2Icon } from 'lucide-react'
 import { db } from '@/lib/api/client'
+import { myHomeClient } from '@/lib/myhome/api'
 import {
   CREDIT_AUTH_TEXT,
   DECLARATIONS,
@@ -40,7 +42,7 @@ import {
   type StepId,
 } from '../../supabase/functions/apply/form'
 
-export type WizardMode = { kind: 'standalone'; lo: string | null } | { kind: 'portal'; token: string; session: string }
+export type WizardMode = { kind: 'standalone'; lo: string | null } | { kind: 'portal'; token: string; session: string } | { kind: 'account' }
 
 const RESUME_KEY = 'mps-application-resume'
 const card = 'rounded-xl border bg-white p-4 shadow-soft'
@@ -57,8 +59,11 @@ interface ApplyReply {
   state?: string
 }
 
-async function callApply(body: Record<string, unknown>): Promise<{ status: number; body: ApplyReply }> {
-  const { data, error } = await db().functions.invoke('apply', { body })
+/** `account`: through the MyHome client, so the borrower's session goes along and the function knows whose application it is. */
+async function callApply(body: Record<string, unknown>, account = false): Promise<{ status: number; body: ApplyReply }> {
+  const client = account ? myHomeClient() : db()
+  if (!client) return { status: 0, body: { error: 'This page is not available.' } }
+  const { data, error } = await client.functions.invoke('apply', { body })
   if (!error) return { status: 200, body: (data ?? {}) as ApplyReply }
   const ctx = (error as { context?: Response }).context
   if (ctx && typeof ctx.json === 'function') return { status: ctx.status, body: ((await ctx.json().catch(() => null)) ?? {}) as ApplyReply }
@@ -90,13 +95,14 @@ export function ApplicationWizard({ mode, onExpired }: { mode: WizardMode; onExp
   const [busy, setBusy] = useState(false)
   const [resume, setResume] = useState<string | null>(mode.kind === 'standalone' ? readResume() : null)
 
-  const who = (): Record<string, unknown> => (mode.kind === 'portal' ? { portalToken: mode.token, session: mode.session } : { resume })
+  const who = (): Record<string, unknown> => (mode.kind === 'portal' ? { portalToken: mode.token, session: mode.session } : mode.kind === 'account' ? {} : { resume })
+  const account = mode.kind === 'account'
 
   useEffect(() => {
     let gone = false
     void (async () => {
       if (mode.kind === 'standalone' && !resume) return setStatus('intro')
-      const r = await callApply(mode.kind === 'portal' ? { action: 'start', portalToken: mode.token, session: mode.session } : { action: 'load', resume })
+      const r = await callApply(mode.kind === 'portal' ? { action: 'start', portalToken: mode.token, session: mode.session } : mode.kind === 'account' ? { action: 'start' } : { action: 'load', resume }, mode.kind === 'account')
       if (gone) return
       if (r.status === 401 || r.status === 410) return onExpired?.()
       if (r.status !== 200 || !r.body.answers) {
@@ -150,6 +156,11 @@ export function ApplicationWizard({ mode, onExpired }: { mode: WizardMode; onExp
         <CheckCircle2Icon className="mx-auto size-10 text-nurture" />
         <h1 className="mt-2 text-xl font-bold tracking-tight">Application received</h1>
         <p className="mt-1 text-sm text-muted-foreground">Thank you! Your loan officer is reviewing it and will reach out with next steps, including any documents needed.</p>
+        {mode.kind === 'account' && (
+          <a href="/myhome" className="mt-4 inline-flex h-11 items-center justify-center rounded-lg bg-primary px-5 text-sm font-semibold text-white">
+            Go to MyHome
+          </a>
+        )}
       </div>
     )
 
@@ -169,7 +180,7 @@ export function ApplicationWizard({ mode, onExpired }: { mode: WizardMode; onExp
     const saving = next === 'loan' ? { ...answers, loan: loanFromHome(answers) } : answers
     if (saving !== answers) setAnswers(saving)
     setBusy(true)
-    const r = await callApply({ action: 'save', ...who(), answers: saving, step: next })
+    const r = await callApply({ action: 'save', ...who(), answers: saving, step: next }, account)
     setBusy(false)
     if (r.status === 401 || r.status === 410) return onExpired?.()
     if (r.status !== 200) return setProblems([r.body.error ?? 'Your answers did not save. Try again.'])
@@ -182,7 +193,7 @@ export function ApplicationWizard({ mode, onExpired }: { mode: WizardMode; onExp
     setProblems(p)
     if (p.length) return
     setBusy(true)
-    const r = await callApply({ action: 'submit', ...who(), answers })
+    const r = await callApply({ action: 'submit', ...who(), answers }, account)
     setBusy(false)
     if (r.status === 401 || r.status === 410) return onExpired?.()
     if (r.status !== 200) return setProblems(r.body.problems ?? [r.body.error ?? 'It did not go through. Try again.'])
