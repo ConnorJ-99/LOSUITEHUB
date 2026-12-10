@@ -38,6 +38,7 @@ import { priorityList, type PriorityItem } from '@/lib/queue/priorityList'
 import { buildToday } from '@/lib/queue/today'
 import { contactStatus, inWorkspace, itemRow, leadRow, tabCounts, teamMembers, uncontactedLeads, unreadInWorkspace, upcomingClosings, waitingItems, type ActionRow, type ActionTab, type Viewer, type Workspace } from '@/lib/today/actionCenter'
 import type { MyTask } from '@/lib/api/tasks'
+import { ApplicationLinkButton } from '@/components/applications/ApplicationLinkButton'
 
 type Drawer = { type: 'lead'; form: OpenWebForm } | { type: 'item'; item: TodayData['actions'][number] } | { type: 'panel'; panel: PanelId }
 
@@ -240,6 +241,7 @@ function Dashboard({ user }: { user: CurrentUser }) {
               </optgroup>
             )}
           </select>
+          <ApplicationLinkButton />
           <Button onClick={() => openNewLead()}>
             <PlusIcon />
             New Lead

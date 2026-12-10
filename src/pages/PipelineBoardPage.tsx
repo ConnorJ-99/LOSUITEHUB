@@ -18,6 +18,7 @@ import { matchesLoanNumber } from '@/lib/loans/numbers'
 import { BOARDS, isBoard, pipelineFor, pipelineInfo, type BoardId, type PipelineColumn } from '@/lib/pipeline/pipelines'
 import { useProcessingFiles } from '@/lib/api/fileRole'
 import type { LoanPurpose } from '@/lib/pipeline/stages'
+import { ApplicationLinkButton } from '@/components/applications/ApplicationLinkButton'
 
 const DENSITY_KEY = 'mpshq.boardDensity'
 const NEW_LEAD_PURPOSE: Record<BoardId, LoanPurpose> = { purchase: 'purchase', refinance: 'refinance_rate_term', heloc: 'heloc' }
@@ -124,6 +125,7 @@ function Board({ id }: { id: BoardId }) {
           <StarIcon className={cn('size-3.5', priorityOnly ? 'fill-white' : 'fill-[#111827]')} />
           Priority
         </button>
+        <ApplicationLinkButton />
         <Button onClick={() => openNewLead({ purpose: NEW_LEAD_PURPOSE[id] })}>
           <PlusIcon />
           New lead

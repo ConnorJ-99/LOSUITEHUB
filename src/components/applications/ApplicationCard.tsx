@@ -8,14 +8,15 @@
 // returns, statements, mortgage statements and leases, a letter for a gap in
 // work…) added to the Conditions list at the same time, once.
 import { useEffect, useRef, useState } from 'react'
-import { CheckCircle2Icon, ChevronDownIcon, FileCode2Icon, MailIcon, MessageSquareIcon } from 'lucide-react'
+import { CheckCircle2Icon, ChevronDownIcon, CopyIcon, FileCode2Icon, LinkIcon, MailIcon, MessageSquareIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Card, confirmAction } from '@/components/shared'
 import { useBorrowerApplications, useApplyApplication, useDraftApplicationInvite, useMarkConditionsAdded, useSaveApplicationMismo, useSwitchToApplicationLoanType, type BorrowerApplication } from '@/lib/api/applications'
 import { useConditionSuggestions } from '@/components/conditions/SuggestedConditions'
 import { useAddConditions, useConditions } from '@/lib/api/conditions'
-import { usePortalLinks } from '@/lib/api/portal'
+import { useMakePortalLink, usePortalLinks } from '@/lib/api/portal'
+import { FEATURES } from '@/lib/features'
 import { useProperties } from '@/lib/api/properties'
 import { useOrganization, useProfile } from '@/lib/api/settings'
 import type { LoanProfile } from '@/lib/api/types'
@@ -24,7 +25,7 @@ import { todayIso, relativeTime } from '@/lib/dates'
 import { formatCurrency } from '@/lib/format'
 import { buildMismo34 } from '@/lib/mismo/build'
 import { exportFileName } from '@/lib/mismo/checklist'
-import { applicationUrl } from '@/lib/portal/messages'
+import { applicationInvite, applicationUrl } from '@/lib/portal/messages'
 import { DECLARATIONS, PURPOSE_LABELS, STEPS, differsFromFile, jobMonthlyTotal, normalizeAnswers, qualifiesByRent, type HomeMoney, type Job } from '../../../supabase/functions/apply/form'
 
 const OUTCOME: Record<NonNullable<BorrowerApplication['outcome']>, string> = {
@@ -44,6 +45,7 @@ export function ApplicationCard({ loan }: { loan: LoanProfile }) {
   const apply = useApplyApplication(loan.id)
   const saveMismo = useSaveApplicationMismo(loan.id)
   const draft = useDraftApplicationInvite(loan.id)
+  const makeLink = useMakePortalLink(loan.id)
   const loanTypeSwitch = useSwitchToApplicationLoanType(loan.id)
   const saving = useRef(new Set<string>())
   const conditions = useConditions(loan.id)
@@ -111,6 +113,25 @@ export function ApplicationCard({ loan }: { loan: LoanProfile }) {
     loanTypeSwitch.mutate({ organizationId: loan.organizationId, contactId: a.contactId, changes }, { onSuccess: () => toast.success('The file now matches the application'), onError: fail })
   }
 
+  /**
+   * Copies the application link (their portal link opened on the application),
+   * making the portal link first when they have none. The clipboard is handed a
+   * promise right away so it still works after the link is made (Safari).
+   */
+  const copyApplication = async (contactId: string, portal: string | null, words: (url: string) => string, what: string) => {
+    const make = async () => words(applicationUrl(portal ?? (await makeLink.mutateAsync({ organizationId: loan.organizationId, contactId }))))
+    try {
+      if (!portal && typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
+        const text = make()
+        await navigator.clipboard.write([new ClipboardItem({ 'text/plain': text.then((t) => new Blob([t], { type: 'text/plain' })) })])
+        await text
+      } else await navigator.clipboard.writeText(await make())
+      toast.success(portal ? `${what} copied` : `${what} copied. Their portal link was made too (good for 90 days).`)
+    } catch (e) {
+      toast.error(e instanceof Error && !/clipboard|document is not focused|NotAllowed/i.test(e.message) ? e.message : "Couldn't copy. Try again.")
+    }
+  }
+
   return (
     <Card title='Application' description="The borrower's own mortgage application: about 10 minutes, saved as they go, no SSN.">
       {(apps.data?.length ?? 0) > 0 && (
@@ -135,7 +156,16 @@ export function ApplicationCard({ loan }: { loan: LoanProfile }) {
             return (
               <div key={b.contactId} className="flex flex-wrap items-center gap-1.5 text-sm">
                 <span className="mr-auto font-medium">{name}</span>
-                {link ? (
+                {/* Copy-only (Connor, 2026-12-10): the link, or the text with it, to paste into the CRM. No portal link yet = one is made first. */}
+                <Button size="xs" variant="outline" disabled={makeLink.isPending} title="Copy their application link" onClick={() => void copyApplication(b.contactId, link?.url ?? null, (url) => url, 'Application link')}>
+                  <LinkIcon />
+                  Copy link
+                </Button>
+                <Button size="xs" variant="outline" disabled={makeLink.isPending} title="Copy a short text with the link" onClick={() => void copyApplication(b.contactId, link?.url ?? null, (url) => applicationInvite({ firstName: b.person.firstName, loName: lo, url }).text, 'Text with the link')}>
+                  <CopyIcon />
+                  Copy text
+                </Button>
+                {!FEATURES.ghl ? null : link ? (
                   <>
                     <Button size="xs" variant="outline" disabled={!b.person.phone || draft.isPending} title={b.person.phone ? 'Draft a text with the application link (Action Queue)' : 'No phone on file'} onClick={() => queue('text')}>
                       <MessageSquareIcon />
@@ -146,9 +176,7 @@ export function ApplicationCard({ loan }: { loan: LoanProfile }) {
                       Draft email
                     </Button>
                   </>
-                ) : (
-                  <span className="text-xs text-muted-foreground">Make their portal link first (Borrower portal); the application opens from it.</span>
-                )}
+                ) : null}
               </div>
             )
           })}
