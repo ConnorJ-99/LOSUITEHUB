@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { createBrowserRouter, Navigate } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
 import { QueryClientProvider } from '@tanstack/react-query'
@@ -38,6 +39,7 @@ import { ProductSearchPage } from '@/pages/ProductSearchPage'
 import { QuickQuotePage } from '@/pages/QuickQuotePage'
 import { RefiBenchmarksPage } from '@/pages/RefiBenchmarksPage'
 import { SettingsPage } from '@/pages/SettingsPage'
+import { FEATURES } from '@/lib/features'
 
 /** Shows the sign-in page until there's a session, then the app shell (team logins only). */
 function AuthGate() {
@@ -70,28 +72,31 @@ function NotOnTeam() {
   )
 }
 
+// A switched-off feature's address goes to Today (LOS cleanup, 2026-12-10: see src/lib/features.ts).
+const offOr = (on: boolean, element: ReactNode) => (on ? element : <Navigate to="/" replace />)
+
 const router = createBrowserRouter([
   // Public pages need no sign-in (main.tsx normally loads PublicApp for these).
-  { path: 'p/:slug', element: <PublicPage /> },
+  { path: 'p/:slug', element: offOr(FEATURES.pages, <PublicPage />) },
   {
     element: <AuthGate />,
     children: [
       { index: true, element: <TodayPage /> },
-      { path: 'inbox', element: <InboxPage /> },
+      { path: 'inbox', element: offOr(FEATURES.inbox, <InboxPage />) },
       { path: 'pipeline', element: <PipelineOverviewPage /> },
       { path: 'pipeline/purchase', element: <PipelineBoardPage /> },
       { path: 'pipeline/refinance', element: <PipelineBoardPage /> },
       { path: 'pipeline/heloc', element: <PipelineBoardPage /> },
       { path: 'pipeline/closings', element: <ClosingCalendarPage /> },
-      { path: 'nurture', element: <NurtureDashboardPage /> },
+      { path: 'nurture', element: offOr(FEATURES.nurtureAutomation, <NurtureDashboardPage />) },
       { path: 'pipeline/:pipelineId', element: <PipelinePage /> },
       { path: 'contacts', element: <ContactsPage /> },
       { path: 'partners', element: <PartnersPage /> },
-      { path: 'pages', element: <PagesPage /> },
-      { path: 'pages/open-house/new', element: <NewOpenHousePage /> },
-      { path: 'pages/:pageId', element: <PageBuilderPage /> },
-      { path: 'pages/:pageId/submissions', element: <PageSubmissionsPage /> },
-      { path: 'assistant', element: <AssistantPage /> },
+      { path: 'pages', element: offOr(FEATURES.pages, <PagesPage />) },
+      { path: 'pages/open-house/new', element: offOr(FEATURES.pages, <NewOpenHousePage />) },
+      { path: 'pages/:pageId', element: offOr(FEATURES.pages, <PageBuilderPage />) },
+      { path: 'pages/:pageId/submissions', element: offOr(FEATURES.pages, <PageSubmissionsPage />) },
+      { path: 'assistant', element: offOr(FEATURES.assistant, <AssistantPage />) },
       { path: 'loans/:loanId', element: <LoanPage /> },
       { path: 'loans/:loanId/intake', element: <IntakePage /> },
       { path: 'product-search', element: <ProductSearchPage /> },
@@ -102,7 +107,7 @@ const router = createBrowserRouter([
       { path: 'admin/lenders/updates/:updateId', element: <ProductUpdatePage /> },
       { path: 'closed-register', element: <ClosedRegisterPage /> },
       { path: 'admin/metrics', element: <BusinessMetricsPage /> },
-      { path: 'refi-watch/benchmarks', element: <RefiBenchmarksPage /> },
+      { path: 'refi-watch/benchmarks', element: offOr(FEATURES.refiWatch, <RefiBenchmarksPage />) },
       { path: 'settings', element: <SettingsPage /> },
       { path: 'dev/components', element: <ComponentLibraryPage /> },
       { path: 'dev/loan-file', element: <LoanFileGalleryPage /> },

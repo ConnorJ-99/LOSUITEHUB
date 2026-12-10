@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { FEATURES } from '@/lib/features'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { addDays } from '@/lib/closed/keyDates'
 import { todayIso } from '@/lib/dates'
@@ -127,7 +128,8 @@ export async function makeReminderDrafts(today: string): Promise<number> {
     contactId: draftContactId(r.payload),
   }))
 
-  const drafts = [...planKeyDateDrafts(automated, existing, today), ...planConditionDrafts([...byLoan.values()], existing, today)]
+  // Closed-client key dates are off with clientDrafts (LOS cleanup, 2026-12-10); condition reminders are loan work and stay.
+  const drafts = [...(FEATURES.clientDrafts ? planKeyDateDrafts(automated, existing, today) : []), ...planConditionDrafts([...byLoan.values()], existing, today)]
   if (drafts.length === 0) return 0
   const saved = unwrap<{ id: string }[]>(
     await db()

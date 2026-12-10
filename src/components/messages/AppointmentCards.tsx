@@ -1,4 +1,5 @@
 import { Link } from 'react-router'
+import { FEATURES } from '@/lib/features'
 import { CalendarCheckIcon, CalendarPlusIcon } from 'lucide-react'
 import { cn } from 'cn'
 import { Button } from '@/components/ui/button'
@@ -47,12 +48,15 @@ export function FileAppointmentsCard({ loanId }: { loanId: string }) {
       title="Appointments"
       description="Booked from MPS HQ on the loan officer's GHL calendar. Times are Central."
       action={
-        <Button asChild size="xs" variant="outline">
-          <Link to={`/loans/${loanId}?tab=messages`}>
-            <CalendarPlusIcon />
-            Book another
-          </Link>
-        </Button>
+        // Booking is through GHL's calendar, which is off (LOS cleanup, 2026-12-10); booked ones still show.
+        FEATURES.ghl && FEATURES.inbox ? (
+          <Button asChild size="xs" variant="outline">
+            <Link to={`/loans/${loanId}?tab=messages`}>
+              <CalendarPlusIcon />
+              Book another
+            </Link>
+          </Button>
+        ) : undefined
       }
     >
       {upcoming.length > 0 ? (

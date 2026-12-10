@@ -4,7 +4,8 @@
 // confirms; it goes through GoHighLevel to the partner on the file.
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
-import { confirmAction, FormGrid, Input, TextArea } from '@/components/shared'
+import { confirmAction, copyText, FormGrid, Input, messageToCopy, TextArea } from '@/components/shared'
+import { FEATURES } from '@/lib/features'
 import { EditDialog } from '@/components/urla/parts'
 import { useLoan } from '@/lib/api/loans'
 import { useFilePeople } from '@/lib/api/messages'
@@ -99,13 +100,19 @@ function RequestForm({
   return (
     <EditDialog
       title={`${REQUEST_LABEL[kind]} to ${partner.company || partner.name}`}
-      description="Filled in from the file. Change anything, check the preview, then Send. It goes through GoHighLevel from your email."
+      description={FEATURES.ghl ? 'Filled in from the file. Change anything, check the preview, then Send. It goes through GoHighLevel from your email.' : "Filled in from the file. Change anything, then copy it and send it from your own email or CRM. MPS-HQ doesn't send it."}
       open
       wide
       onOpenChange={(o) => !o && onClose()}
       saving={send.isPending}
-      submitLabel="Send"
+      submitLabel={FEATURES.ghl ? 'Send' : 'Copy email'}
       onSubmit={async () => {
+        // GHL is off (LOS cleanup, 2026-12-10): copy only.
+        if (!FEATURES.ghl) {
+          if (!subject.trim()) return toast.error('Add a subject')
+          if (await copyText(messageToCopy(body, subject), 'Email')) onClose()
+          return
+        }
         if (!partner.email) return toast.error(`${partner.name} has no email address. Add it on the partner first.`)
         if (partner.emailOptedOutAt) return toast.error(`${partner.name} opted out of email.`)
         if (needsConsent && !recordConsent) return toast.error('Tick that they take email about this file first.')
@@ -134,13 +141,13 @@ function RequestForm({
           ),
         )}
       </FormGrid>
-      {needsConsent && (
+      {FEATURES.ghl && needsConsent && (
         <label className="flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 p-2 text-sm text-amber-900">
           <input type="checkbox" className="mt-0.5" checked={recordConsent} onChange={(e) => setRecordConsent(e.target.checked)} />
           <span>{partner.name} has no email consent on file. Tick to record that they take email about this file (a business partner on the loan).</span>
         </label>
       )}
-      {partner.emailOptedOutAt && <p className="text-sm text-red-700">{partner.name} opted out of email, so this can't be sent.</p>}
+      {FEATURES.ghl && partner.emailOptedOutAt && <p className="text-sm text-red-700">{partner.name} opted out of email, so this can't be sent.</p>}
       <div>
         <p className="mb-1 text-xs font-medium text-muted-foreground">Preview: exactly what they'll get</p>
         <pre className="max-h-72 overflow-y-auto rounded-md border bg-muted/40 p-3 font-sans text-xs whitespace-pre-wrap">{`Subject: ${subject}\n\n${body}`}</pre>

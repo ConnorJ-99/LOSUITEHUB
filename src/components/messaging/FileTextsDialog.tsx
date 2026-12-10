@@ -3,9 +3,10 @@ import { toast } from 'sonner'
 import { cn } from 'cn'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { TextArea, ToggleChip, confirmAction } from '@/components/shared'
+import { CopyButton, TextArea, ToggleChip, confirmAction } from '@/components/shared'
 import { recordTextConsent, saveTextDrafts, sendFileText, useFileRecipients, useRefreshAfterTexts, type FileRecipient } from '@/lib/api/fileUpdates'
 import { useAuth } from '@/lib/auth/context'
+import { FEATURES } from '@/lib/features'
 import { formatPhone } from '@/lib/pipeline/helpers'
 
 export interface FileTextsRequest {
@@ -89,6 +90,42 @@ export function FileTextsDialog({ request, onClose }: { request: FileTextsReques
     } finally {
       setBusy(false)
     }
+  }
+
+  // GHL is off (LOS cleanup, 2026-12-10): each text shows with Copy, and Connor sends it from his CRM.
+  if (!FEATURES.ghl) {
+    return (
+      <Dialog open onOpenChange={(o) => !o && onClose()}>
+        <DialogContent className="sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>{request.title}</DialogTitle>
+            <DialogDescription>Copy each message and send it from your CRM. MPS-HQ doesn't send messages. Edit it first if you like.</DialogDescription>
+          </DialogHeader>
+          {!items ? (
+            <p className="text-sm text-muted-foreground">Loading…</p>
+          ) : items.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No one on this file to message.</p>
+          ) : (
+            <ul className="max-h-[60vh] space-y-3 overflow-y-auto">
+              {items.map((x, i) => (
+                <li key={`${x.r.kind}:${x.r.id}`} className="rounded-md border px-3 py-2">
+                  <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-sm font-medium">
+                      {x.r.name} <span className="font-normal text-muted-foreground">· {x.r.role}{x.r.phone ? ` · ${formatPhone(x.r.phone)}` : ''}</span>
+                    </p>
+                    <CopyButton text={x.body} what={`Message for ${x.r.name}`} />
+                  </div>
+                  <TextArea label={`Message to ${x.r.name}`} value={x.body} onChange={(body) => set(i, { body })} rows={3} />
+                </li>
+              ))}
+            </ul>
+          )}
+          <DialogFooter>
+            <Button onClick={onClose}>Done</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    )
   }
 
   return (

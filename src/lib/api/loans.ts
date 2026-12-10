@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { FEATURES } from '@/lib/features'
 import { useAuth } from '@/lib/auth/context'
 import { conditionCounts, type ConditionStatus } from '@/lib/loanfile/conditions'
 import type { LoanPurpose, PipelineStage } from '@/lib/pipeline/stages'
@@ -506,7 +507,7 @@ export function useUpdateLead() {
       if (before && before.assigned_lo_id === loan.assignedLoId) return { reassigned: false, ghl: null }
       await reassignLoan(loanId, loan.assignedLoId)
       // GHL follows (Connor, 2026-11-16): the new loan officer owns the GHL contacts and opportunity. A GHL problem never undoes the hand-over.
-      if (!before || !loan.assignedLoId) return { reassigned: true, ghl: null }
+      if (!before || !loan.assignedLoId || !FEATURES.ghl) return { reassigned: true, ghl: null }
       const ghl = await transferGhlOwner(before.organization_id, loanId, loan.assignedLoId).catch((e: Error) => ({ error: e.message }))
       return { reassigned: true, ghl }
     },

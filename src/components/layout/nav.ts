@@ -2,11 +2,9 @@ import {
   BuildingIcon,
   ChartColumnIcon,
   CalculatorIcon,
-  ComponentIcon,
   ExternalLinkIcon,
   FileTextIcon,
   HandshakeIcon,
-  PanelsTopLeftIcon,
   KanbanIcon,
   InboxIcon,
   MessagesSquareIcon,
@@ -37,12 +35,12 @@ export const navSections: NavSection[] = [
   {
     items: [
       { to: '/', label: 'Today', icon: InboxIcon },
-      { to: '/inbox', label: 'Inbox', icon: MessagesSquareIcon, unreadBadge: true },
+      ...(FEATURES.inbox ? [{ to: '/inbox', label: 'Inbox', icon: MessagesSquareIcon, unreadBadge: true }] : []),
       ...(FEATURES.assistant ? [{ to: '/assistant', label: 'Assistant', icon: SparklesIcon }] : []),
       { to: '/pipeline', label: 'Pipeline', icon: KanbanIcon },
       { to: '/contacts', label: 'Contacts', icon: UsersIcon },
       { to: '/partners', label: 'Partner center', icon: HandshakeIcon },
-      { to: '/pages', label: 'Pages', icon: FileTextIcon },
+      ...(FEATURES.pages ? [{ to: '/pages', label: 'Pages', icon: FileTextIcon }] : []),
       { to: '/quick-quote', label: 'Quick Quote', icon: CalculatorIcon },
       { to: '/product-search', label: 'Product Search', icon: SearchIcon },
       { to: '/quick-links', label: 'Quick Links', icon: ExternalLinkIcon },
@@ -57,8 +55,7 @@ export const navSections: NavSection[] = [
     items: [
       { to: '/admin/metrics', label: 'Business metrics', icon: ChartColumnIcon },
       { to: '/admin/lenders', label: 'Lenders', icon: BuildingIcon },
-      { to: '/dev/components', label: 'Component Library', icon: ComponentIcon },
-      { to: '/dev/loan-file', label: 'Loan File Preview', icon: PanelsTopLeftIcon },
+      // Dev pages: off the sidebar (LOS cleanup, 2026-12-10); /dev/components and /dev/loan-file still open if typed.
     ],
   },
 ]

@@ -3,6 +3,7 @@
 // for obstacle, loan officer, realtor and overdue follow-ups. Each loan
 // officer sees their own files; the Admin login sees all (the file rule).
 import { useMemo, useState } from 'react'
+import { FEATURES } from '@/lib/features'
 import { Link, useNavigate } from 'react-router'
 import { ArrowLeftIcon, BarChart3Icon } from 'lucide-react'
 import { cn } from 'cn'
@@ -92,7 +93,8 @@ export function NurtureBoardPage() {
         title="Nurture"
         description={`Buyers preparing for homeownership${items.length ? ` · ${items.length} file${items.length === 1 ? '' : 's'}` : ''}`}
         action={
-          <Link to="/nurture" className="inline-flex items-center gap-1.5 rounded-md border bg-white px-3 py-1.5 text-sm font-medium hover:bg-muted">
+          // The Nurture dashboard is off with the nurture automations (LOS cleanup, 2026-12-10).
+          FEATURES.nurtureAutomation && <Link to="/nurture" className="inline-flex items-center gap-1.5 rounded-md border bg-white px-3 py-1.5 text-sm font-medium hover:bg-muted">
             <BarChart3Icon className="size-4" />
             Dashboard
           </Link>

@@ -11,6 +11,7 @@ import { confirmAction, DateInput, FormGrid, Input, TextArea } from '@/component
 import { SideDrawer } from '@/components/shared/SideDrawer'
 import { LeadContextBlock } from '@/components/leads/LeadFollowupParts'
 import { ScheduleDialog } from '@/components/messages/ScheduleDialog'
+import { FEATURES } from '@/lib/features'
 import { NurtureContextBlock } from '@/components/nurture/NurtureFollowupParts'
 import { AnswerGroups, OutcomeChip } from '@/components/profile/WebFormAnswers'
 import { ActionEntry } from '@/components/queue/ActionEntry'
@@ -338,7 +339,7 @@ export function ItemDrawer({ item, file, loan, onClose }: { item: QueueItemForRo
           <TextArea label={email ? 'Email' : 'Text'} value={edited.body} onChange={(body) => setEdited({ ...edited, body })} rows={email ? 12 : 5} />
         </fieldset>
         {(item.payload as { template?: unknown }).template === true && <p className="text-xs text-amber-800">Started from a template, not finished. Write the rest before you send.</p>}
-        {!d.canSend && !d.waiting && <p className="text-xs text-muted-foreground">{d.sendTo ? 'GoHighLevel is not ready, so copy it to send yourself.' : "This draft isn't tied to a contact, so copy it to send yourself."}</p>}
+        {!d.canSend && !d.waiting && <p className="text-xs text-muted-foreground">{!FEATURES.ghl ? "Copy it and send it from your CRM. MPS-HQ doesn't send messages." : d.sendTo ? 'GoHighLevel is not ready, so copy it to send yourself.' : "This draft isn't tied to a contact, so copy it to send yourself."}</p>}
       </div>
       {facts}
       <History contactId={d.sendTo ?? file.contactId} loanId={item.loanId} />

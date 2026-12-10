@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { FEATURES } from '@/lib/features'
 import { FunctionsHttpError } from '@supabase/supabase-js'
 import { db, keys, unwrap } from './client'
 
@@ -52,6 +53,7 @@ export async function recordTextConsent(r: Pick<FileRecipient, 'kind' | 'id'>, n
  * Do Not Disturb, sending hours, test mode, the LO's own number).
  */
 export async function sendFileText(organizationId: string, loanId: string, r: Pick<FileRecipient, 'kind' | 'id'>, body: string, key: string) {
+  if (!FEATURES.ghl) throw new Error('GoHighLevel is switched off: MPS-HQ sends no messages. Copy it and send it from your CRM.')
   const approvalId = unwrap<string>(
     r.kind === 'borrower'
       ? await db().rpc('approve_send', { p_loan_id: loanId, p_contact_id: r.id, p_channel: 'text', p_subject: null, p_body: body, p_document_ids: [], p_client_key: key })

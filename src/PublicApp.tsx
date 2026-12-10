@@ -11,9 +11,15 @@ import { PublicApplyPage } from '@/pages/PublicApplyPage'
 import { PublicEstimatePage } from '@/pages/PublicEstimatePage'
 import { PublicPage } from '@/pages/PublicPage'
 import { PublicUploadPage } from '@/pages/PublicUploadPage'
+import { FEATURES } from '@/lib/features'
+
+// Pages are switched off (LOS cleanup, 2026-12-10): a shared /p/ link says so instead of opening.
+function PageOff() {
+  return <div className="flex min-h-svh items-center justify-center p-6 text-center text-sm text-muted-foreground">This page is no longer available.</div>
+}
 
 const router = createBrowserRouter([
-  { path: '/p/:slug', element: <PublicPage /> },
+  { path: '/p/:slug', element: FEATURES.pages ? <PublicPage /> : <PageOff /> },
   { path: '/e/:token', element: <PublicEstimatePage /> },
   { path: '/u/:token', element: <PublicUploadPage /> },
   // Loaded on its own: the PDF reader is large.

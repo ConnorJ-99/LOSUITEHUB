@@ -1,4 +1,5 @@
 import { useRef } from 'react'
+import { FEATURES } from '@/lib/features'
 import { ImageIcon, UploadIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -218,24 +219,25 @@ export function SettingsPage() {
       <div className="space-y-4">
         {profile.data && me?.organizationId && <MyProfileCard key={JSON.stringify(profile.data)} profile={profile.data} organizationId={me.organizationId} />}
         {org.data && me && <CompanyCard key={JSON.stringify(org.data)} org={org.data} canEdit={canEditCompany} userId={me.id} />}
-        <MessageTemplatesCard />
+        {/* LOS cleanup (2026-12-10): CRM and GHL cards are hidden with their switches in src/lib/features.ts. */}
+        {FEATURES.inbox && <MessageTemplatesCard />}
         <DocumentRulesCard canEdit={canEditCompany} />
         <DocumentCatalogCard canEdit={canEditCompany} />
         <FeeListCard canEdit={canEditCompany} />
         {canEditCompany && <CompensationCard />}
-        <LeadFollowupsCard canEdit={canEditCompany} />
-        <NurtureFollowupsCard canEdit={canEditCompany} />
-        <ReviewsCard canEdit={canEditCompany} />
+        {FEATURES.clientDrafts && <LeadFollowupsCard canEdit={canEditCompany} />}
+        {FEATURES.nurtureAutomation && <NurtureFollowupsCard canEdit={canEditCompany} />}
+        {FEATURES.reviewRequests && <ReviewsCard canEdit={canEditCompany} />}
         <PortalSettingsCard canEdit={canEditCompany} organizationId={me?.organizationId ?? null} />
         <HomeValueIndexCard canEdit={canEditCompany} />
         <MyHomeSettingsCard canEdit={canEditCompany} />
-        <RefiScenariosCard canEdit={canEditCompany} />
+        {FEATURES.refiWatch && <RefiScenariosCard canEdit={canEditCompany} />}
         {me && <TeamCard me={me} />}
-        {canEditCompany && <GhlCard members={members.data ?? []} />}
-        <SendingCard canEdit={canEditCompany} />
+        {FEATURES.ghl && canEditCompany && <GhlCard members={members.data ?? []} />}
+        {FEATURES.ghl && <SendingCard canEdit={canEditCompany} />}
         <NotificationSettingsCard />
-        <GhlPipelinesCard canEdit={canEditCompany} />
-        {canEditCompany && <GhlCalendarsCard members={members.data ?? []} canEdit={canEditCompany} />}
+        {FEATURES.ghl && <GhlPipelinesCard canEdit={canEditCompany} />}
+        {FEATURES.ghl && canEditCompany && <GhlCalendarsCard members={members.data ?? []} canEdit={canEditCompany} />}
       </div>
     </>
   )

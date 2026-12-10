@@ -1,4 +1,5 @@
 import { db, unwrap } from '@/lib/api/client'
+import { FEATURES } from '@/lib/features'
 import { linkGhlPartner, syncProcessorFollowers } from '@/lib/api/ghl'
 import { toast } from 'sonner'
 import { applicationIntro, applicationLink, borrowerIntro, milestoneUpdate, MILESTONE_LABEL, partnerIntro, processorIntro, type Milestone, type UpdateFacts } from '@/lib/messaging/updates'
@@ -92,7 +93,7 @@ export async function offerMilestoneUpdate(loanId: string, milestone: Milestone)
  */
 export async function afterPartnerJoined(organizationId: string, loanId: string, partnerId: string) {
   try {
-    await linkGhlPartner(organizationId, partnerId)
+    if (FEATURES.ghl) await linkGhlPartner(organizationId, partnerId)
   } catch {
     // GHL not set up or not reachable: the intro box still opens.
   }
@@ -106,7 +107,7 @@ export async function afterPartnerJoined(organizationId: string, loanId: string,
  * A GHL problem never stops the intro; nothing is sent without a click.
  */
 export async function afterProcessorChanged(organizationId: string, loanId: string, processorId: string | null, previousId: string | null) {
-  if (processorId !== previousId) {
+  if (FEATURES.ghl && processorId !== previousId) {
     try {
       const r = await syncProcessorFollowers(organizationId, loanId, processorId, previousId)
       if (r.notes.length) toast.info(r.notes.join(' '))
@@ -120,7 +121,7 @@ export async function afterProcessorChanged(organizationId: string, loanId: stri
     fileFacts(loanId).catch(() => null),
     Promise.all([
       db().from('profiles').select('full_name, email').eq('id', processorId).maybeSingle(),
-      db().from('ghl_user_links').select('ghl_number').eq('profile_id', processorId).maybeSingle(),
+      FEATURES.ghl ? db().from('ghl_user_links').select('ghl_number').eq('profile_id', processorId).maybeSingle() : Promise.resolve({ data: null }),
     ]).catch(() => null),
   ])
   if (!f || !who) return

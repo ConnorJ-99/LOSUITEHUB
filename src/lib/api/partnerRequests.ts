@@ -5,6 +5,7 @@
 // check (email consent, opt-outs, Do Not Disturb, sending hours, test mode).
 // Their replies come back through ghl-inbound, saved on the file they are about.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { FEATURES } from '@/lib/features'
 import { FunctionsHttpError } from '@supabase/supabase-js'
 import { useAuth } from '@/lib/auth/context'
 import { db, keys, unwrap } from './client'
@@ -16,6 +17,7 @@ export function useSendPartnerEmail(loanId: string) {
   const orgId = state.status === 'signedIn' ? state.user.organizationId : null
   return useMutation({
     mutationFn: async (v: { partnerId: string; subject: string; body: string; key: string; recordConsent: boolean }) => {
+      if (!FEATURES.ghl) throw new Error('GoHighLevel is switched off: MPS-HQ sends no messages. Copy it and send it from your CRM.')
       // A person's click records that this business partner takes email about the file (never over an opt-out).
       if (v.recordConsent) {
         const rows = unwrap<{ id: string }[]>(await db().from('partners').update({ email_consent: true }).eq('id', v.partnerId).is('email_opted_out_at', null).select('id'))

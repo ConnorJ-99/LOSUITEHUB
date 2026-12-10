@@ -14,6 +14,7 @@ import { pipelineTiles } from '@/lib/pipeline/leadsHome'
 import { cardAmount, pipelineInfo, stageLabelFor } from '@/lib/pipeline/pipelines'
 import { stageLabel } from '@/lib/pipeline/stages'
 import { upcomingClosings } from '@/lib/today/actionCenter'
+import { FEATURES } from '@/lib/features'
 
 function Box({ title, link, children }: { title: string; link?: React.ReactNode; children: React.ReactNode }) {
   return (
@@ -69,7 +70,7 @@ export function ClosingsBox({ loans, today }: { loans: PipelineLoan[]; today: st
           )}
         </p>
       )}
-      {reviews && (
+      {FEATURES.reviewRequests && reviews && (
         <p className="mt-1 text-xs text-muted-foreground" title="Every file you can see">
           Reviews this month: {reviews.requested} requested, {reviews.received} received
         </p>
@@ -127,9 +128,9 @@ export function QuickActionsBox({ onNewLead, onTasks }: { onNewLead: () => void;
         <Shortcut icon={UserPlusIcon} label="New lead" onClick={onNewLead} />
         <Shortcut icon={KanbanIcon} label="Pipeline" to="/pipeline" />
         <Shortcut icon={ListPlusIcon} label="Create task" onClick={onTasks} />
-        <Shortcut icon={MessagesSquareIcon} label="Inbox" to="/inbox" />
+        {FEATURES.inbox && <Shortcut icon={MessagesSquareIcon} label="Inbox" to="/inbox" />}
         {/* On a computer it's under Pages. */}
-        <Shortcut icon={HouseIcon} label="Open house" to="/pages/open-house/new" className="md:hidden" />
+        {FEATURES.pages && <Shortcut icon={HouseIcon} label="Open house" to="/pages/open-house/new" className="md:hidden" />}
       </div>
     </Box>
   )

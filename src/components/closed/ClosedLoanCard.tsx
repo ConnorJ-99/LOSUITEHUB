@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { FEATURES } from '@/lib/features'
 import { CalendarPlusIcon, CheckIcon, RefreshCwIcon, UserPlusIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -155,7 +156,7 @@ function ClosedLoanDetails({ loan, closed: c }: { loan: LoanProfile; closed: Clo
         {c.program && c.program !== c.programName && <p className="text-xs text-muted-foreground">Program from Product Search: {c.lender} · {c.program}</p>}
 
         <ClosedDates loanId={loan.id} closingDate={c.closingDate} fundingDate={c.fundingDate} />
-        {loan.stage === 'closed' && <ReviewPanel loanId={loan.id} />}
+        {FEATURES.reviewRequests && loan.stage === 'closed' && <ReviewPanel loanId={loan.id} />}
         {isManager && <LoanCompPanel loanId={loan.id} loanAmount={c.loanAmount} revenueType={loan.details.revenueType} revenueValue={loan.details.revenueValue} />}
 
         <FormGrid>
@@ -209,7 +210,8 @@ function ClosedLoanDetails({ loan, closed: c }: { loan: LoanProfile; closed: Clo
         <div>
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <p className="eyebrow">Key dates · next 12 months</p>
-            {c.borrower && (
+            {/* Key-date drafts are off with clientDrafts (LOS cleanup, 2026-12-10); the dates still show. */}
+            {FEATURES.clientDrafts && c.borrower && (
               <ToggleChip
                 label="Automate reminders"
                 pressed={c.borrower.automateReminders}

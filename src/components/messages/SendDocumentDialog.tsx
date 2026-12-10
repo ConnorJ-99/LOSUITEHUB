@@ -3,10 +3,12 @@ import { useQueryClient } from '@tanstack/react-query'
 import { PaperclipIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from 'cn'
-import { confirmAction, Input, TextArea, ToggleChip } from '@/components/shared'
+import { confirmAction, copyText, Input, messageToCopy, TextArea, ToggleChip } from '@/components/shared'
 import { EditDialog } from '@/components/urla/parts'
 import { db } from '@/lib/api/client'
-import { useLoanDocuments, type LoanDocument } from '@/lib/api/documents'
+import { downloadDocument, useLoanDocuments, type LoanDocument } from '@/lib/api/documents'
+import { downloadBlob } from '@/lib/download'
+import { FEATURES } from '@/lib/features'
 import { sentOrDrafted, useFilePeople, useSendMessage, type FilePerson } from '@/lib/api/messages'
 import { useQueueDraft } from '@/lib/api/queue'
 import { useProfile } from '@/lib/api/settings'
@@ -50,7 +52,18 @@ function Form({ loan, doc, people, onClose }: { loan: LoanProfile; doc: LoanDocu
     setText(draft(p).text)
   }
 
+  // GHL is off (LOS cleanup, 2026-12-10): download the PDF to attach and copy the email for the CRM.
+  const copyOut = async () => {
+    try {
+      downloadBlob(doc.fileName, await downloadDocument(doc))
+    } catch (e) {
+      toast.error(`The PDF didn't download: ${(e as Error).message}`)
+    }
+    if (await copyText(messageToCopy(body, subject), 'Email')) onClose()
+  }
+
   const submit = async () => {
+    if (!FEATURES.ghl) return copyOut()
     if (emailPlan.problems.length) return toast.error(emailPlan.problems[0])
     const withText = alsoText && !textBlocked
     const ok = await confirmAction(
@@ -95,12 +108,12 @@ function Form({ loan, doc, people, onClose }: { loan: LoanProfile; doc: LoanDocu
   return (
     <EditDialog
       title={`Send ${doc.fileName}`}
-      description="By email with the PDF attached, through GHL. The same checks as every send: consent, opt-outs, sending hours, and the loan officer's number."
+      description={FEATURES.ghl ? "By email with the PDF attached, through GHL. The same checks as every send: consent, opt-outs, sending hours, and the loan officer's number." : "MPS-HQ doesn't send messages. This downloads the PDF for you to attach and copies the email to paste into your CRM."}
       open
       onOpenChange={(o) => !o && onClose()}
       onSubmit={submit}
       saving={send.isPending}
-      submitLabel={send.isPending ? 'Sending…' : 'Send'}
+      submitLabel={!FEATURES.ghl ? 'Download PDF and copy email' : send.isPending ? 'Sending…' : 'Send'}
     >
       <div className="space-y-3">
         <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -117,9 +130,13 @@ function Form({ loan, doc, people, onClose }: { loan: LoanProfile; doc: LoanDocu
             <span>{person.firstName}</span>
           )}
           <span>· {person.email ?? 'no email'}</span>
-          <span className="text-muted-foreground">from</span>
-          <span>{emailPlan.fromEmail ?? '—'}</span>
-          <span className={cn('ml-auto', rules.window.open ? TONE_CLASS.ok : TONE_CLASS.warn)}>{rules.window.label}</span>
+          {FEATURES.ghl && (
+            <>
+              <span className="text-muted-foreground">from</span>
+              <span>{emailPlan.fromEmail ?? '—'}</span>
+              <span className={cn('ml-auto', rules.window.open ? TONE_CLASS.ok : TONE_CLASS.warn)}>{rules.window.label}</span>
+            </>
+          )}
         </div>
         <Input label="Subject" value={subject} onChange={setSubject} />
         <TextArea label="Email" value={body} onChange={setBody} rows={7} />
@@ -127,21 +144,21 @@ function Form({ loan, doc, people, onClose }: { loan: LoanProfile; doc: LoanDocu
           <PaperclipIcon className="size-4 text-muted-foreground" />
           {doc.fileName}
         </p>
-        {emailPlan.problems.length > 0 && (
+        {FEATURES.ghl && emailPlan.problems.length > 0 && (
           <ul className="space-y-1 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">
             {emailPlan.problems.map((p) => (
               <li key={p}>{p}</li>
             ))}
           </ul>
         )}
-        <div className="space-y-2 border-t pt-3">
+        {FEATURES.ghl && <div className="space-y-2 border-t pt-3">
           <ToggleChip label="Also text a heads-up (no document or link)" pressed={alsoText && !textBlocked} onChange={setAlsoText} disabled={textBlocked} />
           {textBlocked ? (
             <p className="text-xs text-muted-foreground">No heads-up text: {textPlan.problems[0]}</p>
           ) : (
             alsoText && <TextArea label="Text" value={text} onChange={setText} rows={2} />
           )}
-        </div>
+        </div>}
       </div>
     </EditDialog>
   )

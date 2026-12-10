@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { FEATURES } from '@/lib/features'
 import { FunctionsHttpError } from '@supabase/supabase-js'
 import { useAuth } from '@/lib/auth/context'
 import { readSendHours, type SendHours } from '@/lib/messaging/sendHours'
@@ -20,7 +21,7 @@ const ghlKeys = {
 export interface GhlStatus {
   ready: boolean
   /** Why not: the secrets aren't added yet, or the function can't be reached (not deployed). */
-  reason?: 'not_set_up' | 'unreachable'
+  reason?: 'not_set_up' | 'unreachable' | 'switched_off'
 }
 
 /**
@@ -35,6 +36,8 @@ export function useGhlStatus() {
     retry: false,
     refetchOnWindowFocus: false,
     queryFn: async (): Promise<GhlStatus> => {
+      // Switched off in MPS-HQ (LOS cleanup, 2026-12-10): every GHL feature reads "not ready", and nothing calls GHL.
+      if (!FEATURES.ghl) return { ready: false, reason: 'switched_off' }
       const { error } = await db().functions.invoke('ghl', { body: { task: 'status' } })
       if (!error) return { ready: true }
       if (error instanceof FunctionsHttpError) {
@@ -50,6 +53,7 @@ export function useGhlStatus() {
 
 /** Calls the "ghl" Edge Function. Its errors are plain English, so they're passed through as-is. */
 async function invokeGhl<T>(body: Record<string, unknown>, fallback: string): Promise<T> {
+  if (!FEATURES.ghl) throw new Error('GoHighLevel is switched off in MPS-HQ.')
   const { data, error } = await db().functions.invoke<T>('ghl', { body })
   if (error) {
     if (error instanceof FunctionsHttpError) {

@@ -16,6 +16,15 @@ import type { CurrentUser } from '@/lib/auth/context'
 import { BrandMark } from './BrandMark'
 import { Sidebar } from './Sidebar'
 
+/** The GHL message pop-ups and live updates; only while the Inbox is on (LOS cleanup, 2026-12-10). */
+function MessageWatchers() {
+  // A pop-up for each text or email that comes in while LOSuite is open.
+  useNewMessageAlerts()
+  // Message lists, unread counts and pop-ups update the moment a message is saved.
+  useMessagesLive()
+  return null
+}
+
 const COLLAPSED_KEY = 'losuite.sidebarCollapsed'
 
 function readCollapsed(): boolean {
@@ -46,10 +55,6 @@ export function AppShell({ user, preview }: { user: CurrentUser; preview: boolea
   const [mobileOpen, setMobileOpen] = useState(false)
   const [newLeadOpen, setNewLeadOpen] = useState(false)
   const [newLeadPreset, setNewLeadPreset] = useState<NewLeadPreset | null>(null)
-  // A pop-up for each text or email that comes in while LOSuite is open.
-  useNewMessageAlerts()
-  // Message lists, unread counts and pop-ups update the moment a message is saved.
-  useMessagesLive()
   // The bell's count and list update the moment a notification is made.
   useNotificationsLive()
 
@@ -116,6 +121,7 @@ export function AppShell({ user, preview }: { user: CurrentUser; preview: boolea
       </div>
       {!preview && <NewLeadDialog open={newLeadOpen} onOpenChange={setNewLeadOpen} preset={newLeadPreset} />}
       {!preview && <FileTextsHost />}
+      {!preview && FEATURES.inbox && <MessageWatchers />}
     </NewLeadContext.Provider>
   )
 }

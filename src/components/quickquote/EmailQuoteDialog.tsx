@@ -3,7 +3,7 @@ import { PaperclipIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { useQueryClient } from '@tanstack/react-query'
 import { cn } from 'cn'
-import { confirmAction, Input, TextArea, ToggleChip } from '@/components/shared'
+import { confirmAction, copyText, Input, messageToCopy, TextArea, ToggleChip } from '@/components/shared'
 import { EditDialog } from '@/components/urla/parts'
 import { TONE_CLASS } from '@/components/messages/tone'
 import { useSendPlan } from '@/components/messages/useSendPlan'
@@ -15,6 +15,8 @@ import { useAddNote } from '@/lib/api/notes'
 import type { LoanProfile } from '@/lib/api/types'
 import { QUICK_QUOTE_TEMPLATE } from '@/lib/documents/quickQuote'
 import { quoteMessage } from '@/lib/quickquote/send'
+import { downloadBlob } from '@/lib/download'
+import { FEATURES } from '@/lib/features'
 
 export interface QuoteEmail {
   fileName: string
@@ -46,6 +48,53 @@ function Form({ loan, person, quote, onSaved, onSent, onClose }: { loan: LoanPro
   const emailPlan = rules.plan(person, 'email', body, subject)
   const textPlan = rules.plan(person, 'text', text, null)
   const textBlocked = textPlan.problems.length > 0
+
+  // GHL is off (LOS cleanup, 2026-12-10): save the PDF to the file, download it to attach, and copy the email for the CRM.
+  const copyOut = async () => {
+    setBusy(true)
+    try {
+      const pdf = await quote.makePdf()
+      if (!pdf.ok) throw new Error(pdf.error)
+      if (!documentId) {
+        const docId = await saveGeneratedPdf(loan.id, loan.organizationId, { file: pdf.file, fileName: quote.fileName, kind: 'quick_quote', propertyId: null, templateVersion: QUICK_QUOTE_TEMPLATE })
+        setDocumentId(docId)
+        await queryClient.invalidateQueries({ queryKey: keys.documents(loan.id) })
+        await onSaved(docId)
+      }
+      downloadBlob(quote.fileName, pdf.file)
+      await copyText(messageToCopy(body, subject), 'Email')
+    } catch (e) {
+      toast.error((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (!FEATURES.ghl) {
+    return (
+      <EditDialog
+        title="Email quote"
+        description="MPS-HQ doesn't send messages. This saves the PDF to the file's Documents, downloads it for you to attach, and copies the email to paste into your CRM."
+        open
+        onOpenChange={(o) => !o && !busy && onClose()}
+        onSubmit={copyOut}
+        saving={busy}
+        submitLabel="Download PDF and copy email"
+      >
+        <div className="space-y-3">
+          <p className="text-sm">
+            <span className="text-muted-foreground">For</span> {person.firstName} · {person.email ?? 'no email'}
+          </p>
+          <Input label="Subject" value={subject} onChange={setSubject} />
+          <TextArea label="Email" value={body} onChange={setBody} rows={8} />
+          <p className="flex items-center gap-1.5 text-sm">
+            <PaperclipIcon className="size-4 text-muted-foreground" />
+            {quote.fileName}
+          </p>
+        </div>
+      </EditDialog>
+    )
+  }
 
   const submit = async () => {
     if (emailPlan.problems.length) return toast.error(emailPlan.problems[0])

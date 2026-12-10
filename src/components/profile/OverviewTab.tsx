@@ -278,7 +278,7 @@ export function OverviewCards({ loan }: { loan: LoanProfile }) {
       <div className="min-w-0 space-y-3">
       <IntakeCard loanId={loan.id} />
       <FileAppointmentsCard loanId={loan.id} />
-      <SendFormCard loan={loan} />
+      {FEATURES.pages && <SendFormCard loan={loan} />}
       <WebFormsCard loan={loan} />
       <Card title="Other loans for this person">
         <OtherLoans loan={loan} />
@@ -447,7 +447,7 @@ export function LoanInfoTab({ loan, onGoToTab, part, onPart, dates }: { /** The 
           {part === 'loan' && (
             <>
           <TexasFlags flags={texasFlags} />
-          <ProposedUpdatesCard loanId={loan.id} />
+          {FEATURES.pages && <ProposedUpdatesCard loanId={loan.id} />}
 
           <Card title="Loan details" description={purposeLabel(purpose)} action={<AriveLink number={loan.details.ariveLoanNumber} />}>
             {purpose !== 'purchase' && !subject && properties.isSuccess && <NoSubjectProperty onGoToProperties={() => onGoToTab('properties')} />}

@@ -3,6 +3,7 @@ import type { NoteKind } from '@/lib/api/types'
 import { fullName } from '@/lib/pipeline/helpers'
 import { readSources, type ActionItem, type ActionKind, type ActionStatus, type Confidence, type DraftMessage, type FileRef, type LoanDates } from '@/lib/queue/today'
 import { db, keys, unwrap } from './client'
+import { hiddenDraft } from '@/lib/queue/hidden'
 
 interface ActionRow {
   id: string
@@ -17,9 +18,13 @@ interface ActionRow {
   ai_run_id: string | null
   created_at: string
   decided_at: string | null
+  source_key: string | null
+  source: string | null
 }
 
-const ACTION_SELECT = 'id, loan_id, kind, title, payload, sources, confidence, status, due_on, ai_run_id, created_at, decided_at'
+const ACTION_SELECT = 'id, loan_id, kind, title, payload, sources, confidence, status, due_on, ai_run_id, created_at, decided_at, source_key, source'
+// A switched-off feature's drafts stay saved but aren't listed (LOS cleanup, 2026-12-10).
+const shown = (r: ActionRow) => !hiddenDraft({ sourceKey: r.source_key, source: r.source, title: r.title })
 
 const toAction = (r: ActionRow): ActionItem => ({
   id: r.id,
@@ -63,7 +68,7 @@ export function useLoanQueue(loanId: string) {
   return useQuery({
     queryKey: keys.queue(loanId),
     queryFn: async () => {
-      const items = unwrap<ActionRow[]>(await db().from('action_items').select(ACTION_SELECT).eq('loan_id', loanId).order('created_at')).map(toAction)
+      const items = unwrap<ActionRow[]>(await db().from('action_items').select(ACTION_SELECT).eq('loan_id', loanId).order('created_at')).filter(shown).map(toAction)
       const pending = items.filter((i) => i.status === 'pending')
       const decided = items
         .filter((i) => i.status !== 'pending')
@@ -116,7 +121,7 @@ export function useTodayData() {
           .or('option_end_date.not.is.null,closing_date.not.is.null'),
       ])
       return {
-        actions: unwrap<(ActionRow & { organization_id: string; loan: (BorrowerRows & { assigned_lo_id: string | null }) | null })[]>(actionRows).map((r) => ({
+        actions: unwrap<(ActionRow & { organization_id: string; loan: (BorrowerRows & { assigned_lo_id: string | null }) | null })[]>(actionRows).filter(shown).map((r) => ({
           ...toAction(r),
           ...fileInfo(r.loan_id, r.organization_id, r.loan),
           assignedLoId: r.loan?.assigned_lo_id ?? null,

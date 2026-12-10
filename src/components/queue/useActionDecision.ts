@@ -7,6 +7,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { confirmAction } from '@/components/shared'
 import { keys } from '@/lib/api/client'
+import { FEATURES } from '@/lib/features'
 import { useGhlStatus } from '@/lib/api/ghl'
 import { stillALead } from '@/lib/api/leadFollowups'
 import { stillInNurture } from '@/lib/api/nurtureFollowups'
@@ -60,7 +61,7 @@ export function useActionDecision(item: ActionItem, file: FileInfo, onDone: () =
       { item, file, status: decisionFor(draft, final), payload: final, note: { kind: final.channel, body: approvalNote(final) } },
       {
         onSuccess: () => {
-          toast.success(copied ? 'Copied. Paste it into your phone or email to send.' : 'Approved and saved to notes (copy it from the note).')
+          toast.success(copied ? FEATURES.ghl ? 'Copied. Paste it into your phone or email to send.' : 'Copied. Paste it into your CRM to send.' : 'Approved and saved to notes (copy it from the note).')
           onDone()
         },
         onError: (e) => toast.error(e.message),
@@ -74,7 +75,8 @@ export function useActionDecision(item: ActionItem, file: FileInfo, onDone: () =
   // A file's processor sees its drafts but the loan officer approves them (Connor, 2026-11-16).
   const myRole = useFileRoleOnly(file.loanId)
   const waiting = item.kind === 'draft_message' && (myRole.data === 'processor' || myRole.data === 'loa')
-  const canSend = !!sendTo && ghl.data?.ready === true
+  // GHL is off (LOS cleanup, 2026-12-10): every draft is Approve and copy; Connor sends it from his CRM.
+  const canSend = FEATURES.ghl && !!sendTo && ghl.data?.ready === true
   const gone = async () => {
     try {
       if (await stillWaiting(item.id)) return false

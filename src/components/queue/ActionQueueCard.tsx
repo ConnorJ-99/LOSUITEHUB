@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { FEATURES } from '@/lib/features'
 import { InboxIcon } from 'lucide-react'
 import { Card } from '@/components/shared'
 import { useLoanQueue, type FileInfo } from '@/lib/api/queue'
@@ -27,7 +28,7 @@ export function ActionQueueCard({ loan }: { loan: LoanProfile }) {
     <Card
       title={`Action Queue${pending.length ? ` (${pending.length})` : ''}`}
       description="Drafts and suggestions from the assistant. Nothing is sent or saved until you approve it."
-      action={<DraftFollowUpButton loanId={loan.id} borrowerFirstName={loan.borrower?.firstName ?? null} />}
+      action={FEATURES.clientDrafts && <DraftFollowUpButton loanId={loan.id} borrowerFirstName={loan.borrower?.firstName ?? null} />}
     >
       {queue.isLoading ? (
         <p className="text-sm text-muted-foreground">Loading…</p>

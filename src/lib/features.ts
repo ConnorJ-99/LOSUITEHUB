@@ -34,4 +34,61 @@ export const FEATURES = {
    * Off = hidden; saved plans stay in the database. Revenue is typed by hand.
    */
   compPlans: false,
+
+  // ---------------------------------------------------------------------------
+  // LOS cleanup (Connor, 2026-12-10): MPS-HQ is now the LOS/POS. A separate CRM
+  // handles leads, texting, email campaigns and nurture, and MPS-HQ sends no
+  // message to anyone. Each switch below hides one CRM part; the code and every
+  // row of data stay. A route that is switched off goes to Today.
+  // ---------------------------------------------------------------------------
+
+  /**
+   * GoHighLevel (off 2026-12-10, LOS cleanup): nothing sends through GHL. Every
+   * borrower or partner message (upload links, sign requests, estimate shares,
+   * partner requests, milestone updates, the MyHome code) shows the message and
+   * link with a Copy button, and Connor sends it from his CRM. Also off: adding
+   * people to GHL, contact matching, processor followers, the GHL calendar
+   * booking, moving the GHL opportunity at closing, and the GHL Settings cards.
+   */
+  ghl: false,
+  /**
+   * The Inbox (off 2026-12-10, LOS cleanup): the Inbox page, its sidebar item
+   * and unread badge, the file's Messages tab, Today's unread and partner-reply
+   * counts, and the reply drafts in the Action Queue.
+   */
+  inbox: false,
+  /**
+   * Client-relationship drafts (off 2026-12-10, LOS cleanup): closed-client key
+   * dates (birthdays, home anniversaries, holidays, insurance renewal, first
+   * payment, homestead), lead follow-ups, the follow-up agent and their
+   * Settings card. Condition reminders on open files stay (loan work).
+   */
+  clientDrafts: false,
+  /**
+   * Nurture automations (off 2026-12-10, LOS cleanup): the AI nurture drafts,
+   * goal emails, the Nurture dashboard (/nurture) and its Settings card. The
+   * plain Nurture board and the files on it stay; nothing is moved.
+   */
+  nurtureAutomation: false,
+  /**
+   * Website leads (off 2026-12-10, LOS cleanup): the web-form leads on Today
+   * and the "New Leads" count. Website leads go to Connor's CRM. The
+   * lead-intake function stays in place so it can be pointed elsewhere later.
+   */
+  webLeads: false,
+  /**
+   * Pages (off 2026-12-10, LOS cleanup): the page builder, landing and open
+   * house pages, submissions, the public p/:slug pages and their thank-you
+   * drafts. A Media section for open houses comes later.
+   */
+  pages: false,
+  /**
+   * Refi watch (off 2026-12-10, LOS cleanup): the benchmarks page and its
+   * rate-typing task. MyHome's home value keeps working.
+   */
+  refiWatch: false,
+  /** Review requests after closing (off 2026-12-10, LOS cleanup): the drafts and the Settings card. */
+  reviewRequests: false,
+  /** The "thank you for applying" draft (off 2026-12-10, LOS cleanup). */
+  applicationThanks: false,
 } as const

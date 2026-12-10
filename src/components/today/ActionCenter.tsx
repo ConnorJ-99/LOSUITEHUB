@@ -1,4 +1,5 @@
 import type * as React from 'react'
+import { FEATURES } from '@/lib/features'
 import { useState } from 'react'
 import { CheckCircle2Icon, ClipboardCheckIcon, FilterIcon, GlobeIcon, MailIcon, MessageSquareIcon, PhoneIcon } from 'lucide-react'
 import { cn } from 'cn'
@@ -9,7 +10,8 @@ import { inTab, matchesFilters, NO_FILTERS, sortRows, tabCounts, type ActionFilt
 
 const TABS: { id: ActionTab; label: string }[] = [
   { id: 'all', label: 'All' },
-  { id: 'leads', label: 'New Leads' },
+  // Website leads go to the CRM (LOS cleanup, 2026-12-10).
+  ...(FEATURES.webLeads ? [{ id: 'leads' as const, label: 'New Leads' }] : []),
   { id: 'drafts', label: 'Drafted Messages' },
 ]
 /** Rows drawn at once; the list scrolls inside the card. */

@@ -87,11 +87,13 @@ import { canProcess } from '@/lib/team/secondaryRoles'
 
 const SECTIONS = ['overview', 'loaninfo', 'prequal', '1003', 'income', 'contract', 'estimates', 'documents', 'notes', 'messages', 'properties', 'letters', 'loans', 'conditions', 'myhome'] as const
 type Section = (typeof SECTIONS)[number]
-const READY: Section[] = ['overview', 'loaninfo', '1003', 'income', 'contract', 'estimates', 'documents', 'notes', 'messages', 'properties', 'letters', 'loans', 'conditions', 'myhome']
+// The Messages tab is off with the Inbox (LOS cleanup, 2026-12-10); ?tab=messages opens the Overview.
+const withMessages = (ids: Section[]) => (FEATURES.inbox ? ids : ids.filter((id) => id !== 'messages'))
+const READY: Section[] = withMessages(['overview', 'loaninfo', '1003', 'income', 'contract', 'estimates', 'documents', 'notes', 'messages', 'properties', 'letters', 'loans', 'conditions', 'myhome'])
 /** A closed file's profile: the closed loan (Overview), its 1003, the home, documents, notes and messages. */
 // A file in Nurture shows the nurture view and no lender, pricing, estimate or closing tabs (Connor, 2026-11-16).
-const NURTURE_SECTIONS: Section[] = ['overview', 'myhome', '1003', 'documents', 'notes', 'messages', 'properties']
-const CLOSED_SECTIONS: Section[] = ['overview', 'myhome', 'loans', '1003', 'properties', 'estimates', 'documents', 'notes', 'messages']
+const NURTURE_SECTIONS: Section[] = withMessages(['overview', 'myhome', '1003', 'documents', 'notes', 'messages', 'properties'])
+const CLOSED_SECTIONS: Section[] = withMessages(['overview', 'myhome', 'loans', '1003', 'properties', 'estimates', 'documents', 'notes', 'messages'])
 
 /** Team roles shown in the header, in order. The loan officer is the file's Assigned LO. */
 const TEAM: { role: TeamRole | 'loan_officer'; label: string; group: string; purchaseOnly?: boolean; company?: boolean }[] = [
@@ -279,7 +281,7 @@ function LoanFileWorkspace({ loan }: { loan: LoanProfile }) {
     { id: 'estimates', label: 'Scenarios & Estimate', icon: ReceiptIcon },
     { id: 'documents', label: closedFile ? 'Documents' : 'Docs & Conditions', icon: FolderIcon, marker: closedFile ? undefined : loan.conditions.total && loan.conditions.cleared < loan.conditions.total ? { type: 'count', value: loan.conditions.total - loan.conditions.cleared } : loan.conditions.total ? { type: 'complete' } : undefined },
     { id: 'notes', label: 'Notes', icon: NotebookPenIcon },
-    { id: 'messages', label: 'Messages', icon: MessagesSquareIcon, marker: unread ? { type: 'count', value: unread } : undefined },
+    ...(FEATURES.inbox ? [{ id: 'messages', label: 'Messages', icon: MessagesSquareIcon, marker: unread ? { type: 'count' as const, value: unread } : undefined }] : []),
     { id: 'properties', label: 'Properties', icon: HomeIcon },
     ...(isPurchase ? [{ id: 'letters', label: 'Letters', icon: MailIcon }] : []),
     // The primary borrower's MyHome: account, asks, reported payments and (nurture) goals.

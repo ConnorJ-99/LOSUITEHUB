@@ -7,8 +7,9 @@ import { CopyIcon, HomeIcon, MailIcon, MessageSquareIcon, PlusIcon, PowerOffIcon
 import { toast } from 'sonner'
 import { cn } from 'cn'
 import { Button } from '@/components/ui/button'
-import { Card, confirmAction, CurrencyInput } from '@/components/shared'
-import { askLabel, useHandleMyHomeAsk, useMyHomeAccounts, useMyHomeAsks, useSendMyHomeCode, useTurnOffMyHome, type MyHomeAccount, type MyHomeAsk } from '@/lib/api/myhome'
+import { Card, confirmAction, CurrencyInput, copyText } from '@/components/shared'
+import { FEATURES } from '@/lib/features'
+import { askLabel, useHandleMyHomeAsk, useMyHomeAccounts, useMyHomeAsks, useCopyMyHomeCode, useSendMyHomeCode, useTurnOffMyHome, type MyHomeAccount, type MyHomeAsk } from '@/lib/api/myhome'
 import { startNumbersUrl, useDraftMyHomeInvite, useDraftPortalInvite, useMakePortalLink, usePortalLinks, usePortalRequests, useSetRequestStatus, useTurnOffPortalLink, type PortalLink, type PortalRequest } from '@/lib/api/portal'
 import { useProfile } from '@/lib/api/settings'
 import type { LoanProfile } from '@/lib/api/types'
@@ -150,6 +151,9 @@ export function MyHomeLine({
   readOnly: boolean
 }) {
   const send = useSendMyHomeCode()
+  // GHL is off (LOS cleanup, 2026-12-10): the code and link are copied for the CRM instead.
+  const copyCode = useCopyMyHomeCode()
+  const busy = send.isPending || copyCode.isPending
   const off = useTurnOffMyHome()
   const draft = useDraftMyHomeInvite(loanId)
   const hasEmail = !!person.email
@@ -161,16 +165,18 @@ export function MyHomeLine({
       { onSuccess: () => toast.success(`The ${channel} is waiting in the Action Queue. Nothing is sent until you press Send.`), onError: (e) => toast.error(e.message) },
     )
   const status = !account
-    ? 'Not sent yet'
+    ? FEATURES.ghl ? 'Not sent yet' : 'Code not given out yet'
     : account.status === 'off'
       ? 'Turned off'
       : account.lastSignedInAt
         ? `Signed in ${relativeTime(account.lastSignedInAt)}`
         : account.codeSentAt
-          ? `Code sent to GHL ${relativeTime(account.codeSentAt)}, not signed in yet`
-          : 'Code not sent to GHL yet'
+          ? `Code ${FEATURES.ghl ? 'sent to GHL' : 'given out'} ${relativeTime(account.codeSentAt)}, not signed in yet`
+          : FEATURES.ghl ? 'Code not sent to GHL yet' : 'Code not given out yet'
   const go = (newCode: boolean) =>
-    send.mutate(
+    !FEATURES.ghl
+      ? copyCode.mutate({ contactId, firstName: person.firstName, newCode }, { onSuccess: (message) => void copyText(message, 'MyHome link and code'), onError: (e) => toast.error(e.message) })
+      : send.mutate(
       { organizationId, loanId, contactId, newCode },
       {
         onSuccess: (r) => ('skipped' in r ? toast.warning(r.skipped) : toast.success(`${name}'s MyHome code and link are in GHL, and the "home management code" tag is on. Your GHL workflow sends the email.`)),
@@ -178,7 +184,7 @@ export function MyHomeLine({
       },
     )
   const newCode = async () => {
-    if (!(await confirmAction(`Make a new MyHome code and link for ${name}? The old code and link stop working right away. The new ones go to GHL.`, { confirmLabel: 'New code' }))) return
+    if (!(await confirmAction(`Make a new MyHome code and link for ${name}? The old code and link stop working right away.${FEATURES.ghl ? ' The new ones go to GHL.' : ' The new ones are copied for you to send.'}`, { confirmLabel: 'New code' }))) return
     go(true)
   }
   const turnOff = async () => {
@@ -195,12 +201,12 @@ export function MyHomeLine({
           <Button
             size="xs"
             variant="outline"
-            disabled={!hasEmail || send.isPending}
-            title={hasEmail ? 'Puts their MyHome code and link in GHL and adds the "home management code" tag, which starts your GHL email' : 'Add their email first: it is how they sign in'}
+            disabled={!hasEmail || busy}
+            title={!hasEmail ? 'Add their email first: it is how they sign in' : FEATURES.ghl ? 'Puts their MyHome code and link in GHL and adds the "home management code" tag, which starts your GHL email' : 'Copies their MyHome link and code to paste into your CRM'}
             onClick={() => go(false)}
           >
-            <SendIcon />
-            {live && account?.codeSentAt ? 'Send code again' : 'Send MyHome code to GHL'}
+            {FEATURES.ghl ? <SendIcon /> : <CopyIcon />}
+            {!FEATURES.ghl ? 'Copy MyHome code' : live && account?.codeSentAt ? 'Send code again' : 'Send MyHome code to GHL'}
           </Button>
           {live && (
             <>
@@ -226,7 +232,7 @@ export function MyHomeLine({
                 <MailIcon />
                 Draft email
               </Button>
-              <Button size="xs" variant="ghost" disabled={send.isPending} onClick={() => void newCode()} title="A new code and link; the old ones stop working">
+              <Button size="xs" variant="ghost" disabled={busy} onClick={() => void newCode()} title="A new code and link; the old ones stop working">
                 <RefreshCwIcon />
                 New code
               </Button>

@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { FEATURES } from '@/lib/features'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { FunctionsHttpError } from '@supabase/supabase-js'
 import { useAuth } from '@/lib/auth/context'
@@ -329,6 +330,7 @@ export function useScheduleMessage() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (v: { contactId: string; loanId: string; channel: MessageChannel; body: string; subject: string | null; idempotencyKey: string; documentIds?: string[]; sendAt: Date }) => {
+      if (!FEATURES.ghl) throw new Error('GoHighLevel is switched off: MPS-HQ sends no messages. Copy it and send it from your CRM.')
       if (await isFileProcessor(v.loanId)) throw new Error("You're this file's processor: use Send, and it goes to the loan officer to approve.")
       return unwrap<string>(
         await db().rpc('approve_send', {
@@ -723,6 +725,8 @@ export function useSendMessage() {
         for (const key of [keys.queue(v.loanId), keys.today]) queryClient.invalidateQueries({ queryKey: key })
         return { drafted: true, sent: false, status: 'drafted' } as SendResult
       }
+      // GHL is off (LOS cleanup, 2026-12-10): nothing is approved or sent.
+      if (!FEATURES.ghl) throw new Error('GoHighLevel is switched off: MPS-HQ sends no messages. Copy it and send it from your CRM.')
       const approvalId = unwrap<string>(
         await db().rpc('approve_send', {
           p_loan_id: v.loanId,

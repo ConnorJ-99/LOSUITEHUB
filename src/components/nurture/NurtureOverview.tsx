@@ -5,6 +5,7 @@
 // nothing re-entered), the readiness plan and the conversation. Lender,
 // pricing, estimates and closing items aren't shown here.
 import { useState } from 'react'
+import { FEATURES } from '@/lib/features'
 import { toast } from 'sonner'
 import { cn } from 'cn'
 import { Button } from '@/components/ui/button'
@@ -139,7 +140,8 @@ export function NurtureOverview({ loan, app, properties, realtor, onGoToTab }: {
         }}
       />
 
-      <NurtureUpdatesCard loanId={loan.id} organizationId={loan.organizationId} firstName={loan.borrower?.firstName ?? ''} messages={thread.data ?? []} />
+      {/* Replies came in through GHL, which is off (LOS cleanup, 2026-12-10). */}
+      {FEATURES.nurtureAutomation && <NurtureUpdatesCard loanId={loan.id} organizationId={loan.organizationId} firstName={loan.borrower?.firstName ?? ''} messages={thread.data ?? []} />}
 
       <Card
         title="Communication"

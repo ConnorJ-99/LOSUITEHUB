@@ -134,7 +134,8 @@ function Dashboard({ user }: { user: CurrentUser }) {
   const contactOf = (id: string | null) => (id ? contacts.data?.get(id) : undefined)
 
   const items = waitingItems(data.data?.actions ?? [], ws, viewer, (id) => meta.data?.get(id)?.snoozedUntil, today)
-  const leads = (forms.data ?? []).filter((f) => inWorkspace(ws, { loanId: f.loanId, loId: loanOf(f.loanId)?.assignedLo?.id ?? null }, viewer))
+  // Website leads go to the CRM (LOS cleanup, 2026-12-10): none are listed here.
+  const leads = (FEATURES.webLeads ? (forms.data ?? []) : []).filter((f) => inWorkspace(ws, { loanId: f.loanId, loId: loanOf(f.loanId)?.assignedLo?.id ?? null }, viewer))
   const rows: ActionRow[] = [...leads.map((f) => leadRow(f, loanOf(f.loanId), contactOf(f.loanId), today)), ...items.map((i) => itemRow(i, loanOf(i.loanId), meta.data?.get(i.id)?.priority === 'high', contactOf(i.loanId), today))]
   const counts = tabCounts(rows)
   const uncontacted = uncontactedLeads(rows)
@@ -166,9 +167,9 @@ function Dashboard({ user }: { user: CurrentUser }) {
   }
   const chips: { panel: PanelId; label: string; urgent?: boolean }[] = [
     { panel: 'tasks', label: 'Tasks', urgent: lateTasks > 0 },
-    { panel: 'partners', label: 'Partner replies' },
+    ...(FEATURES.inbox ? [{ panel: 'partners' as const, label: 'Partner replies' }] : []),
     { panel: 'appointments', label: 'Appointments' },
-    { panel: 'scheduled', label: 'Scheduled' },
+    ...(FEATURES.ghl ? [{ panel: 'scheduled' as const, label: 'Scheduled' }] : []),
     { panel: 'portal', label: 'Portal requests', urgent: true },
     { panel: 'myhome', label: 'MyHome' },
     { panel: 'processing', label: 'Processing' },
@@ -246,10 +247,10 @@ function Dashboard({ user }: { user: CurrentUser }) {
         </div>
       </header>
 
-      <div className="grid shrink-0 grid-cols-2 gap-3 lg:grid-cols-4">
-        <Metric label="New Leads" value={uncontacted} note={uncontacted === counts.leads ? 'Not contacted yet' : `Not contacted, of ${counts.leads} waiting`} tone="red" onClick={() => setTab('leads')} />
+      <div className={cn('grid shrink-0 grid-cols-2 gap-3', FEATURES.webLeads && FEATURES.inbox ? 'lg:grid-cols-4' : FEATURES.webLeads || FEATURES.inbox ? 'lg:grid-cols-3' : 'lg:grid-cols-2')}>
+        {FEATURES.webLeads && <Metric label="New Leads" value={uncontacted} note={uncontacted === counts.leads ? 'Not contacted yet' : `Not contacted, of ${counts.leads} waiting`} tone="red" onClick={() => setTab('leads')} />}
         <Metric label="Drafted Messages" value={counts.drafts} note="Waiting for approval" tone="blue" onClick={() => setTab('drafts')} />
-        <Metric label="Unread Messages" value={unreadHere.length} note={partnerReplies.length ? `${partnerReplies.length} from partners` : 'Open the Inbox'} tone="blue" to="/inbox" />
+        {FEATURES.inbox && <Metric label="Unread Messages" value={unreadHere.length} note={partnerReplies.length ? `${partnerReplies.length} from partners` : 'Open the Inbox'} tone="blue" to="/inbox" />}
         <Metric label="Upcoming Closings" value={closings.upcoming.length} note={`Next 30 days · ${formatCompactCurrency(closings.volume)}`} tone="green" to="/pipeline/closings" />
       </div>
 

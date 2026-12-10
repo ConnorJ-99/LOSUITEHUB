@@ -3,7 +3,8 @@ import { toast } from 'sonner'
 import { useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Input, Select, TextArea, ToggleChip, confirmAction } from '@/components/shared'
+import { CopyButton, Input, Select, TextArea, ToggleChip, confirmAction, copyText } from '@/components/shared'
+import { FEATURES } from '@/lib/features'
 import { db } from '@/lib/api/client'
 import { createShare, shareKeys, useShareRecipients, type ShareRecipient } from '@/lib/api/estimateShares'
 import { useMessagingSettings } from '@/lib/api/ghl'
@@ -22,7 +23,7 @@ type Channel = 'text' | 'email'
 const canText = (r: ShareRecipient) => !!r.phone && r.smsConsent === true && !r.smsOptedOutAt
 const canEmail = (r: ShareRecipient) => !!r.email && r.emailConsent === true && !r.emailOptedOutAt
 /** Only borrowers with an email can open the page (they confirm it there). */
-const reachable = (r: ShareRecipient) => !!r.email && (canText(r) || canEmail(r))
+const reachable = (r: ShareRecipient) => !!r.email && (!FEATURES.ghl || canText(r) || canEmail(r))
 
 /**
  * Share 1 to 5 estimates with a borrower by link (build plan Phase 7). Makes
@@ -56,6 +57,8 @@ export function ShareEstimatesDialog({
   const [message, setMessage] = useState<string | null>(null)
   const [subject, setSubject] = useState('Your loan options from MPS Mortgage')
   const [busy, setBusy] = useState(false)
+  // Copy-only (GHL off, LOS cleanup 2026-12-10): the message with the new link, to paste into the CRM.
+  const [made, setMade] = useState<string | null>(null)
 
   const people = recipients.data ?? []
   const person = people.find((p) => p.contactId === contactId) ?? null
@@ -81,8 +84,8 @@ export function ShareEstimatesDialog({
   }
   const n = Number(days)
   const daysOk = Number.isInteger(n) && n >= 1 && n <= 60
-  const channelOk = person && (channel === 'text' ? canText(person) : canEmail(person))
-  const ready = !!person && channelOk && picked.length >= 1 && daysOk && words.trim().length > 0 && (channel === 'text' || subject.trim().length > 0)
+  const channelOk = person && (!FEATURES.ghl || (channel === 'text' ? canText(person) : canEmail(person)))
+  const ready = !!person && channelOk && picked.length >= 1 && daysOk && words.trim().length > 0 && (!FEATURES.ghl || channel === 'text' || subject.trim().length > 0)
 
   const share = async () => {
     if (!person || !ready) return
@@ -92,7 +95,7 @@ export function ShareEstimatesDialog({
     const incomplete = sheets.find((x) => !x.w.worksheet)
     if (incomplete) return toast.error(`"${incomplete.e.name}": fill in the ${incomplete.w.missing.join(', ')} first.`)
     const how = channel === 'text' ? `a text to ${person.name}` : `an email to ${person.name} (${person.email})`
-    if (!(await confirmAction(`Send ${how} with a link to ${chosen.length} option${chosen.length === 1 ? '' : 's'}? The link works for ${n} day${n === 1 ? '' : 's'}.`, { confirmLabel: 'Send' }))) return
+    if (FEATURES.ghl && !(await confirmAction(`Send ${how} with a link to ${chosen.length} option${chosen.length === 1 ? '' : 's'}? The link works for ${n} day${n === 1 ? '' : 's'}.`, { confirmLabel: 'Send' }))) return
     setBusy(true)
     let shareId: string | null = null
     try {
@@ -124,6 +127,13 @@ export function ShareEstimatesDialog({
       })
       shareId = created.id
       const body = fillLink(words.trim(), shareUrl(window.location.origin, created.token))
+      if (!FEATURES.ghl) {
+        // Nothing is sent: the link stays open and the message is copied for the CRM.
+        shareId = null
+        setMade(body)
+        await copyText(body, 'Message with the link')
+        return
+      }
       const r = await send.mutateAsync({ contactId: person.contactId, loanId: loan.id, channel, body, subject: channel === 'email' ? subject.trim() : null, idempotencyKey: `share-${created.id}` })
       shareId = null
       toast.success(sentOrDrafted(r, `Sent the link to ${person.name}`))
@@ -151,6 +161,12 @@ export function ShareEstimatesDialog({
           <DialogTitle>Share estimates</DialogTitle>
           <DialogDescription>The borrower gets a link that opens after they confirm their email. The numbers are frozen as they are now; later edits don't change what they see.</DialogDescription>
         </DialogHeader>
+        {made != null ? (
+          <div className="space-y-2">
+            <TextArea label={`Message for ${person?.name ?? 'the borrower'}`} value={made} onChange={setMade} rows={5} />
+            <p className="text-xs text-muted-foreground">The link is made and works for {n} day{n === 1 ? '' : 's'}. Copy the message and send it from your CRM; MPS-HQ doesn't send it.</p>
+          </div>
+        ) : (
         <div className="max-h-[65vh] space-y-4 overflow-y-auto">
           <div>
             <p className="mb-1.5 text-sm font-medium">Options to share (up to {MAX_SHARED})</p>
@@ -165,37 +181,47 @@ export function ShareEstimatesDialog({
           {recipients.isLoading ? (
             <p className="text-sm text-muted-foreground">Loading…</p>
           ) : options.length === 0 ? (
-            <p className="text-sm text-destructive">No borrower on this file has an email and text or email consent recorded. Add their email and record consent first.</p>
+            <p className="text-sm text-destructive">{FEATURES.ghl ? 'No borrower on this file has an email and text or email consent recorded. Add their email and record consent first.' : 'No borrower on this file has an email (they confirm it to open the link). Add their email first.'}</p>
           ) : (
             <div className="grid gap-3 sm:grid-cols-3">
-              <Select label="Send to" value={contactId} onChange={(id) => {
+              <Select label={FEATURES.ghl ? 'Send to' : 'For'} value={contactId} onChange={(id) => {
                 setContactId(id)
                 const p = people.find((x) => x.contactId === id)
                 if (p) setChannel(canText(p) ? 'text' : 'email')
               }} options={options} />
-              <Select<Channel>
+              {FEATURES.ghl && <Select<Channel>
                 label="By"
                 value={channel}
                 onChange={setChannel}
                 options={[...(person && canText(person) ? [{ value: 'text' as const, label: 'Text' }] : []), ...(person && canEmail(person) ? [{ value: 'email' as const, label: 'Email' }] : [])]}
-              />
+              />}
               <Input label="Link works for (days)" type="number" min={1} max={60} value={days ?? ''} onChange={setDays} error={daysOk ? undefined : '1 to 60 days'} />
             </div>
           )}
           {left.length > 0 && <p className="text-xs text-muted-foreground">Not listed: {left.map((p) => `${p.name} (${!p.email ? 'no email' : 'no consent recorded'})`).join(', ')}.</p>}
-          {channel === 'email' && <Input label="Subject" value={subject} onChange={setSubject} required />}
+          {FEATURES.ghl && channel === 'email' && <Input label="Subject" value={subject} onChange={setSubject} required />}
           <div>
             <TextArea label="Message" value={words} onChange={setMessage} rows={4} />
-            <p className="mt-1 text-xs text-muted-foreground">{'{link}'} is replaced with the link. Sent from your GoHighLevel {channel === 'text' ? 'number' : 'email'} after the usual checks.</p>
+            <p className="mt-1 text-xs text-muted-foreground">{FEATURES.ghl ? <>{'{link}'} is replaced with the link. Sent from your GoHighLevel {channel === 'text' ? 'number' : 'email'} after the usual checks.</> : <>{'{link}'} is replaced with the link. Nothing is sent: you copy the message and send it from your CRM.</>}</p>
           </div>
         </div>
+        )}
         <DialogFooter>
-          <Button variant="outline" onClick={onClose} disabled={busy}>
-            Cancel
-          </Button>
-          <Button onClick={() => void share()} disabled={busy || !ready}>
-            {busy ? 'Sending…' : 'Send link'}
-          </Button>
+          {made != null ? (
+            <>
+              <CopyButton text={made} what="Message with the link" size="default" />
+              <Button onClick={onClose}>Done</Button>
+            </>
+          ) : (
+            <>
+              <Button variant="outline" onClick={onClose} disabled={busy}>
+                Cancel
+              </Button>
+              <Button onClick={() => void share()} disabled={busy || !ready}>
+                {busy ? (FEATURES.ghl ? 'Sending…' : 'Making the link…') : FEATURES.ghl ? 'Send link' : 'Make link and copy'}
+              </Button>
+            </>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>

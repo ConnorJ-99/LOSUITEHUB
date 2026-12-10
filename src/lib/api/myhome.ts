@@ -5,6 +5,7 @@
 // Connor's email workflow), "New code" and Turn off. Before the MyHome script
 // has run, reads come back null.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { FEATURES } from '@/lib/features'
 import { FunctionsHttpError } from '@supabase/supabase-js'
 import { db, unwrap } from './client'
 
@@ -47,6 +48,7 @@ export function useSendMyHomeCode() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (v: { organizationId: string; loanId: string; contactId: string; newCode?: boolean }): Promise<SendCodeResult> => {
+      if (!FEATURES.ghl) throw new Error('GoHighLevel is switched off. Use Copy MyHome code.')
       unwrap(await db().rpc('invite_to_myhome', { p_contact_id: v.contactId, p_new_code: v.newCode ?? false }))
       const { data, error } = await db().functions.invoke<SendCodeResult>('ghl', {
         body: { task: 'myhome_code', organizationId: v.organizationId, loanId: v.loanId, contactId: v.contactId, appUrl: window.location.origin },
@@ -56,6 +58,32 @@ export function useSendMyHomeCode() {
         throw new Error(detail?.error ?? 'The MyHome code was not sent to GHL.')
       }
       return data as SendCodeResult
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ['myhomeAccounts'] }),
+  })
+}
+
+/** The MyHome message to paste into the CRM: their personal link and code (copy-only, LOS cleanup 2026-12-10). */
+export const myHomeCodeMessage = (firstName: string, link: string, code: string) =>
+  `Hi ${firstName}, here's your MyHome account: ${link}
+Your MyHome code is ${code}. Sign in with your email and this code. It's where you'll see your loan's progress and upload documents.`
+
+/**
+ * Copy-only MyHome code (LOS cleanup, 2026-12-10): invites the person if
+ * needed (a new code when asked), then gets their code and personal link from
+ * myhome_code_for_copy() (20270317000000_myhome_code_copy.sql), which only
+ * someone who can see the person can run. Nothing goes to GHL.
+ */
+export function useCopyMyHomeCode() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (v: { contactId: string; firstName: string; newCode?: boolean }): Promise<string> => {
+      if (v.newCode) unwrap(await db().rpc('invite_to_myhome', { p_contact_id: v.contactId, p_new_code: true }))
+      const { data, error } = await db().rpc('myhome_code_for_copy', { p_contact_id: v.contactId })
+      if (error) throw new Error(/myhome_code_for_copy/.test(error.message) ? 'Run 20270317000000_myhome_code_copy.sql in Supabase first.' : error.message)
+      const row = (data as { code: string; token: string }[] | null)?.[0]
+      if (!row) throw new Error("The MyHome code couldn't be read.")
+      return myHomeCodeMessage(v.firstName, `${window.location.origin}/myhome?invite=${row.token}`, row.code)
     },
     onSettled: () => queryClient.invalidateQueries({ queryKey: ['myhomeAccounts'] }),
   })

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { FEATURES } from '@/lib/features'
 import { toast } from 'sonner'
 import { DateInput, FormGrid, Input, Select, TextArea, ToggleChip } from '@/components/shared'
 import { AddToGhl } from '@/components/messaging/AddToGhl'
@@ -199,7 +200,7 @@ export function PartnerDialog({ partner, partners, onClose }: { partner: Partner
         {partner && (
           <div className="flex flex-wrap items-center justify-between gap-2 sm:col-span-2 lg:col-span-6">
             <span className="text-sm">GoHighLevel</span>
-            <AddToGhl target={{ kind: 'partner', partnerId: partner.id }} linked={!!partner.ghlContactId} name={partner.name} pipelineMissing={['realtor', 'title', 'insurance'].includes(partner.kind) && !partner.ghlOpportunityId} />
+            {FEATURES.ghl && <AddToGhl target={{ kind: 'partner', partnerId: partner.id }} linked={!!partner.ghlContactId} name={partner.name} pipelineMissing={['realtor', 'title', 'insurance'].includes(partner.kind) && !partner.ghlOpportunityId} />}
           </div>
         )}
       </FormGrid>
