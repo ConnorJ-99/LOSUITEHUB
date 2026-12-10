@@ -105,13 +105,15 @@ export function leadIdFrom(body: unknown): string | null {
   return typeof v === 'string' || typeof v === 'number' ? String(v) : null
 }
 
-/** The Zuop user id for an email in GET /v1/members (data may be a list or { members }). */
-export function memberIdFor(body: unknown, email: string | null): string | null {
-  const want = cleanEmail(email)
-  if (!want) return null
+/** The Zuop user id for the loan officer in GET /v1/members (data may be a list or { members }): their email first,
+ *  else their full name (their Zuop login may use another email). */
+export function memberIdFor(body: unknown, email: string | null, name: string | null = null): string | null {
   const data = (body as { data?: unknown } | null)?.data
-  const list = Array.isArray(data) ? data : Array.isArray((data as { members?: unknown } | null)?.members) ? (data as { members: unknown[] }).members : []
-  for (const m of list as { user_id?: unknown; email?: unknown }[]) if (typeof m?.email === 'string' && m.email.trim().toLowerCase() === want && m.user_id) return String(m.user_id)
+  const list = (Array.isArray(data) ? data : Array.isArray((data as { members?: unknown } | null)?.members) ? (data as { members: unknown[] }).members : []) as { user_id?: unknown; email?: unknown; full_name?: unknown }[]
+  const want = cleanEmail(email)
+  if (want) for (const m of list) if (typeof m?.email === 'string' && m.email.trim().toLowerCase() === want && m.user_id) return String(m.user_id)
+  const who = (name ?? '').trim().replace(/\s+/g, ' ').toLowerCase()
+  if (who) for (const m of list) if (typeof m?.full_name === 'string' && m.full_name.trim().replace(/\s+/g, ' ').toLowerCase() === who && m.user_id) return String(m.user_id)
   return null
 }
 

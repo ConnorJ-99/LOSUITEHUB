@@ -75,8 +75,8 @@ async function push(db: SupabaseClient, contactId: string, loanId: string | null
   let loan: { purpose: string | null; loan_amount: number | null; purchase_price: number | null; closing_date: string | null; assigned_lo_id: string | null; subject_property_id: string | null } | null = null
   if (loanId) loan = (await db.from('loans').select('purpose, loan_amount, purchase_price, closing_date, assigned_lo_id, subject_property_id').eq('id', loanId).maybeSingle()).data as typeof loan
   const home = loan?.subject_property_id ? ((await db.from('properties').select('address_line, city, state, zip').eq('id', loan.subject_property_id).maybeSingle()).data as { address_line: string | null; city: string | null; state: string | null; zip: string | null } | null) : null
-  const loEmail = loan?.assigned_lo_id ? ((await db.from('profiles').select('email').eq('id', loan.assigned_lo_id).maybeSingle()).data as { email: string | null } | null)?.email ?? null : null
-  const members = loEmail ? await zuop(key, 'GET', '/members') : null
+  const lo = loan?.assigned_lo_id ? ((await db.from('profiles').select('email, full_name').eq('id', loan.assigned_lo_id).maybeSingle()).data as { email: string | null; full_name: string | null } | null) : null
+  const members = lo ? await zuop(key, 'GET', '/members') : null
 
   const facts: PushFacts = {
     firstName: person.first_name ?? '',
@@ -87,7 +87,7 @@ async function push(db: SupabaseClient, contactId: string, loanId: string | null
     amount: loan?.loan_amount ?? loan?.purchase_price ?? null,
     closingDate: loan?.closing_date ?? null,
     home: home ? { addressLine: home.address_line, city: home.city, state: home.state, zip: home.zip } : null,
-    assignedTo: members && members.status === 200 ? memberIdFor(members.body, loEmail) : null,
+    assignedTo: members && members.status === 200 ? memberIdFor(members.body, lo?.email ?? null, lo?.full_name ?? null) : null,
   }
   const stamp = kind === 'lead' ? { zuop_sent_at: new Date().toISOString() } : { zuop_customer_at: new Date().toISOString() }
 
@@ -111,7 +111,7 @@ async function push(db: SupabaseClient, contactId: string, loanId: string | null
       return reply(200, { ok: false, status: made.status })
     } else {
       await save(db, contactId, { zuop_lead_id: leadId, zuop_problem: null, ...stamp })
-      return reply(200, { ok: true, created: true, leadId })
+      return reply(200, { ok: true, created: true, leadId, assigned: !!facts.assignedTo })
     }
   }
   // A closed client Zuop already has: won, tagged "Closed loan".

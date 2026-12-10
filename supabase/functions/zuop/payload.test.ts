@@ -59,6 +59,9 @@ describe('zuop payload', () => {
     expect(memberIdFor({ data: [{ user_id: 'a', email: 'Connor@MPS.mortgage' }] }, 'connor@mps.mortgage')).toBe('a')
     expect(memberIdFor({ data: { members: [{ user_id: 'b', email: 'x@y.com' }] } }, 'x@y.com')).toBe('b')
     expect(memberIdFor({ data: [] }, 'x@y.com')).toBeNull()
+    // Their Zuop login uses another email: found by full name instead.
+    expect(memberIdFor({ data: [{ user_id: 'c', email: 'cp@gmail.com', full_name: 'Connor  Jacquart' }] }, 'connor@mps.mortgage', 'connor jacquart')).toBe('c')
+    expect(memberIdFor({ data: [{ user_id: 'c', email: 'cp@gmail.com', full_name: 'Someone Else' }] }, 'connor@mps.mortgage', 'Connor Jacquart')).toBeNull()
     expect(problemFrom(400, { error: 'Unknown field foo' })).toBe('Zuop answered 400: Unknown field foo')
     expect(closedPatch('refinance_rate_term')).toEqual({ status: 'won', add_tags: ['MPS-HQ', 'Closed loan', 'Refinance'] })
   })
