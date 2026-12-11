@@ -25,8 +25,10 @@ import {
   Trash2Icon,
   TriangleAlertIcon,
   WorkflowIcon,
+  SendIcon,
 } from 'lucide-react'
 import { toast } from 'sonner'
+import { useSendLeadToZuop } from '@/lib/api/zuop'
 import { Button } from '@/components/ui/button'
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { Card, EmptyState, confirmAction } from '@/components/shared'
@@ -339,6 +341,12 @@ function LoanFileWorkspace({ loan }: { loan: LoanProfile }) {
       </Button>
     </StageMenu>
   )
+  const toZuop = useSendLeadToZuop()
+  const sendToZuop = async () => {
+    if (!loan.borrower) return
+    if (!(await confirmAction(`Send ${name} to Zuop as a new lead? Zuop gets their name, email, phone and this loan's basics. If Zuop already has them, MPS-HQ links that lead instead of making a second one.`, { confirmLabel: 'Send to Zuop' }))) return
+    toZuop.mutate({ contactId: loan.borrower.id, loanId: loan.id }, { onSuccess: (r) => (r.ok ? toast.success(r.message) : toast.error(r.message)), onError: (e) => toast.error(e.message) })
+  }
   const deleteFile = async () => {
     const ok = await confirmAction(
       `Delete ${name}'s ${purposeLabel(loan.purpose)} file, with its tasks, documents and 1003? People on it who have no other file are deleted too, with their notes. This can't be undone.`,
@@ -450,6 +458,13 @@ function LoanFileWorkspace({ loan }: { loan: LoanProfile }) {
                 <DropdownMenuItem onSelect={() => void offerApplicationLink(loan.id, loan.borrower!.id)}>
                   <FileTextIcon />
                   Send application link…
+                </DropdownMenuItem>
+              )}
+              {/* Zuop CRM by hand only (Connor, 2026-12-11): the primary borrower as a lead. */}
+              {!closedFile && loan.stage !== 'lost' && loan.borrower && (
+                <DropdownMenuItem disabled={toZuop.isPending} onSelect={() => void sendToZuop()}>
+                  <SendIcon />
+                  Send to Zuop CRM…
                 </DropdownMenuItem>
               )}
               {/* The guided intake call (LO Assistant step 4, Connor 2026-11-17). */}
