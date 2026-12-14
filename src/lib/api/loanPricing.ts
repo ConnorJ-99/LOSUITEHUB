@@ -61,6 +61,8 @@ const toQuote = (q: QuoteRow): SavedQuote => ({
 export function useProgramOptions(loanId: string) {
   return useQuery({
     queryKey: keys.programOptions(loanId),
+    // A blank id is an estimate with no borrower yet.
+    enabled: !!loanId,
     queryFn: async () =>
       unwrap<OptionRow[]>(
         await db()

@@ -7,7 +7,6 @@ import { CurrencyInput, DateInput, Input, NumberInput, PercentInput, Select, Tex
 import { MORTGAGE_TYPE_OPTIONS, TERM_OPTIONS } from '@/components/profile/options'
 import { ReviewFees } from '@/components/pricing/ReviewFees'
 import { SendSavedPdf } from '@/components/messages/SendDocumentDialog'
-import { newProgramOption } from '@/lib/api/estimates'
 import { useEstimateComp, useSaveEstimateComp } from '@/lib/api/estimateComp'
 import { useFileRole } from '@/lib/api/fileRole'
 import { lenderClause, useLenders } from '@/lib/api/lenders'
@@ -54,6 +53,8 @@ interface Props {
 }
 
 const AUTOSAVE_MS = 900
+/** With no borrower yet it only saves in the browser, so almost at once. */
+const SCRATCH_SAVE_MS = 150
 
 /** One open estimate on one screen: the totals, a pricing strip, the fees, the payment and cash to close. Saved as you type. */
 export function EstimateEditor({ loan, estimate, data, selected, onSelect, onSaveState }: Props) {
@@ -65,6 +66,8 @@ export function EstimateEditor({ loan, estimate, data, selected, onSelect, onSav
   const [picked, setPicked] = useState<{ lenderId: string | null; programId: string | null; oldAuto: string } | null>(null)
   const pdf = useEstimatePdf(loan, data)
   const isPurchase = loan.purpose === 'purchase'
+  // No borrower yet (the Estimates page): nothing here writes to a file.
+  const scratch = !loan.id
   // The LO's comp (the file's LO and the Admin login only). The estimate keeps just the points the borrower sees.
   const role = useFileRole(loan.id)
   const canComp = role.role === 'lo' || role.role === 'admin'
@@ -76,7 +79,7 @@ export function EstimateEditor({ loan, estimate, data, selected, onSelect, onSav
   const compDirty = comp.paidBy !== savedComp.paidBy || comp.pct !== savedComp.pct
   const showComp = canComp && !!comps.data
   // Until the comp is known, the cost for the rate isn't either, so it can't be typed over.
-  const compPending = !role.ready || (canComp && comps.data === undefined)
+  const compPending = !scratch && (!role.ready || (canComp && comps.data === undefined))
   const changeComp = (next: EstimateComp) => {
     setDraft((d) => ({ ...d, pointsPct: pointsAfterComp(d.pointsPct, comp, next) }))
     setCompEdit(next)
@@ -102,7 +105,7 @@ export function EstimateEditor({ loan, estimate, data, selected, onSelect, onSav
         setState('unsaved')
         toast.error(`Could not save: ${(e as Error).message}`)
       }
-    }, AUTOSAVE_MS)
+    }, scratch ? SCRATCH_SAVE_MS : AUTOSAVE_MS)
     return () => clearTimeout(t)
   }, [draft, overrides, dirty, selected, comp.paidBy, comp.pct])
   useEffect(() => onSaveState(state), [state, onSaveState])
@@ -146,7 +149,7 @@ export function EstimateEditor({ loan, estimate, data, selected, onSelect, onSav
       await saveRow.mutateAsync({ id, contactId: debt.contactId, toBePaidOff: on })
       setDraft((d) => {
         const base = d.loanSnapshot?.facts ?? currentFacts
-        return { ...d, loanSnapshot: { facts: { ...base, debts: base.debts.map((x) => (x.id === id ? { ...x, toBePaidOff: on } : x)) } } }
+        return { ...d, loanSnapshot: { ...d.loanSnapshot, keptFingerprint: null, facts: { ...base, debts: base.debts.map((x) => (x.id === id ? { ...x, toBePaidOff: on } : x)) } } }
       })
     } catch (e) {
       toast.error((e as Error).message)
@@ -179,7 +182,7 @@ export function EstimateEditor({ loan, estimate, data, selected, onSelect, onSav
     setPicked({ lenderId, programId: id, oldAuto: autoName })
     if (!p) return setDraft((d) => ({ ...d, programName: null, programOptionId: null }))
     try {
-      const optionId = await newProgramOption(loan.id, loan.organizationId, p.id)
+      const optionId = await data.optionFor(p.id)
       const mortgageType = MORTGAGE_TYPE_FOR_FAMILY[p.family]
       const newLender = chosenLender ? (chosenLender.shortName ?? chosenLender.name) : draft.lenderName
       // A name made from the program and lender ("FHA · Pennymac · Option B") follows the new pick; a name you typed stays.
@@ -197,7 +200,7 @@ export function EstimateEditor({ loan, estimate, data, selected, onSelect, onSav
 
   return (
     <div className="dense flex min-h-0 flex-col gap-2 xl:flex-1">
-      <SendSavedPdf loan={loan} docId={pdf.sendingId} onClose={pdf.closeSend} />
+      {!scratch && <SendSavedPdf loan={loan} docId={pdf.sendingId} onClose={pdf.closeSend} />}
 
       {!selected && changed.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-1 text-xs text-amber-900">
@@ -220,7 +223,7 @@ export function EstimateEditor({ loan, estimate, data, selected, onSelect, onSav
         <Tile label="Monthly payment" value={formatCurrency(f.pitia)} hint={f.mi ? 'PITI + MI' : 'PITI'} money />
         <Tile label="Closing costs" value={formatCurrency(f.closingCosts)} hint="A–H" money />
         <Tile label={r.cash.label} value={formatCurrency(Math.abs(f.cashToClose))} hint="after credits" money />
-        <Tile label="Funds left" value={formatCurrency(f.fundsLeft)} hint={f.reservesMonths != null ? `${f.reservesMonths} mo reserves` : 'no assets yet'} money={f.fundsLeft >= 0} warn={f.fundsLeft < 0} />
+        <Tile label="Funds left" value={scratch ? '—' : formatCurrency(f.fundsLeft)} hint={scratch ? 'no borrower yet' : f.reservesMonths != null ? `${f.reservesMonths} mo reserves` : 'no assets yet'} money={!scratch && f.fundsLeft >= 0} warn={!scratch && f.fundsLeft < 0} />
         <Tile label="DTI" value={f.dtiFront != null ? `${formatPercent(f.dtiFront, 1)} / ${formatPercent(f.dtiBack, 1)}` : '—'} hint={f.dtiFront != null ? '' : 'no income yet'} />
       </div>
 
@@ -297,7 +300,7 @@ export function EstimateEditor({ loan, estimate, data, selected, onSelect, onSav
           <div className="mt-1.5 space-y-1.5 border-t pt-1.5">
             <div className="grid grid-cols-2 gap-x-2 gap-y-1 sm:grid-cols-4 lg:grid-cols-8 xl:grid-cols-12">
               <Input label="Estimate name" value={draft.name} onChange={set('name')} required span={2} />
-              <Select label="Property" value={draft.propertyId} options={data.properties.map((p) => ({ value: p.id, label: p.addressLine }))} onChange={set('propertyId')} onClear={() => set('propertyId')(null)} placeholder="No property (TBD)" span={2} />
+              {!scratch && <Select label="Property" value={draft.propertyId} options={data.properties.map((p) => ({ value: p.id, label: p.addressLine }))} onChange={set('propertyId')} onClear={() => set('propertyId')(null)} placeholder="No property (TBD)" span={2} />}
               {isPurchase && <CurrencyInput label="Appraised value" value={draft.propertyValue} onChange={set('propertyValue')} placeholder="The price" />}
               <DateInput label="Quote date" value={draft.quoteDate} onChange={set('quoteDate')} />
               <Input label="Gifts (1003)" value={formatCurrency(round(facts.assets.filter((a) => a.type === 'gift_cash' || a.type === 'grant').reduce((s, a) => s + a.amount, 0)))} readOnly />
@@ -388,7 +391,7 @@ export function EstimateEditor({ loan, estimate, data, selected, onSelect, onSav
           </div>
           <p className="mt-1 text-[0.7rem] text-muted-foreground">
             {estimate.pricedAt ? `Priced ${formatIsoDate(estimate.pricedAt.slice(0, 10))}. ` : ''}
-            {selected ? 'Selected for file: changes here update the file, and changes there update this.' : 'Draft: the file changes only when you select it.'}
+            {scratch ? 'Not on a file yet: use Save to borrower to keep it.' : selected ? 'Selected for file: changes here update the file, and changes there update this.' : 'Draft: the file changes only when you select it.'}
           </p>
         </section>
 
@@ -416,7 +419,8 @@ export function EstimateEditor({ loan, estimate, data, selected, onSelect, onSav
               <span className="text-sm font-semibold">{r.cash.label}</span>
               <span className="text-base font-semibold text-money tabular-nums">{formatCurrency(Math.abs(r.cash.cashToClose))}</span>
             </div>
-            <dl className="mt-1 text-[0.8rem]">
+            {/* No borrower yet: no assets to compare with. */}
+            {!scratch && <dl className="mt-1 text-[0.8rem]">
               <Line label="Available funds" value={f.availableFunds} title={facts.assets.filter((a) => a.type !== 'earnest_money').map((a) => `${a.type.replace(/_/g, ' ')} ${formatCurrency(a.amount)}`).join(' · ') || 'No assets on the 1003 yet'} />
               <div className="flex justify-between leading-6">
                 <dt>Left after closing</dt>
@@ -426,7 +430,7 @@ export function EstimateEditor({ loan, estimate, data, selected, onSelect, onSav
                 </dd>
               </div>
               {r.cash.fromOwnFunds !== Math.max(r.cash.cashToClose, 0) && <Line label="Own funds, after gifts" value={r.cash.fromOwnFunds} />}
-            </dl>
+            </dl>}
             {data.application.liabilities.some((l) => l.unpaidBalance) && (
               <div className="mt-1 border-t pt-1">
                 <p className="text-[0.7rem] text-muted-foreground" title="Paying off a debt changes it on the 1003, so every estimate on this file uses it.">

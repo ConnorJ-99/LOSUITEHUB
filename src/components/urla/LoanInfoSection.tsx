@@ -142,8 +142,8 @@ export function LoanInfoSection({
         )}
       </FormGrid>
       <p className="mt-2 text-sm">
-        <Link to={`/loans/${loan.id}?tab=estimates${selected ? `&estimate=${selected.id}` : ''}`} className="text-primary hover:underline">
-          Edit in Scenarios & Estimate
+        <Link to={`/estimates?loan=${loan.id}${selected ? `&estimate=${selected.id}` : ''}`} className="text-primary hover:underline">
+          Edit in Estimates
         </Link>
         <span className="text-muted-foreground"> · closing costs, points, credits and cash to close come from the estimate Selected for this file.</span>
       </p>

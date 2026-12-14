@@ -28,6 +28,7 @@ import { SendFormCard } from '@/components/pages/SendFormCard'
 import { ApplicationCard } from '@/components/applications/ApplicationCard'
 import { IntakeCard } from '@/components/intake/IntakeCard'
 import { TasksCard } from './TasksCard'
+import { FileEstimatesCard } from '@/components/estimates/FileEstimatesCard'
 import { FileAppointmentsCard } from '@/components/messages/AppointmentCards'
 import { SettlementCard } from '@/components/loanfile/SettlementCard'
 import { LeadTypePicker } from '@/components/pipeline/LeadTypePicker'
@@ -134,7 +135,7 @@ function LenderFields({ loan, lenderName, programName, onLender, onProgram }: { 
   if (loan.details.pricingScenarioId && (loan.details.programId || loan.details.lenderName))
     return (
       <>
-        <Input label="Lender" value={loan.details.lenderName ?? ''} readOnly hint="From the selected estimate (Scenarios & Estimate)" span={2} />
+        <Input label="Lender" value={loan.details.lenderName ?? ''} readOnly hint="From the selected estimate (Estimates)" span={2} />
         <Input label="Program" value={loan.details.programName ?? ''} readOnly span={2} />
         {loanNo}
       </>
@@ -274,6 +275,7 @@ export function OverviewCards({ loan }: { loan: LoanProfile }) {
     <div className="long-cards grid items-start gap-3 2xl:col-span-2 2xl:grid-cols-2">
       <div className="min-w-0 space-y-3">
       <TasksCard loanId={loan.id} organizationId={loan.organizationId} />
+      <FileEstimatesCard loan={loan} />
       <ActionQueueCard loan={loan} />
       {FEATURES.borrowerApplication && <ApplicationCard loan={loan} />}
       </div>

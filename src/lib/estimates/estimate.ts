@@ -116,6 +116,8 @@ export interface LoanSnapshot {
   facts: LoanFacts
   /** "Keep as is": the loan facts the banner was dismissed for. */
   keptFingerprint?: string | null
+  /** The saved comparison it's part of: every option in one carries the same id (Connor, 2026-12-14). */
+  comparisonId?: string
 }
 
 /** 1003 asset types that are credits at closing (they lower what the borrower brings), not money in an account. */
@@ -445,7 +447,7 @@ export function refreshFromLoan(e: EstimateDraft, before: LoanFacts, now: LoanFa
   }
   if (e.estimatedFundingDate === before.closingDate && before.closingDate !== now.closingDate) changes.estimatedFundingDate = now.closingDate
   if (e.propertyId === (before.property?.id ?? null) && (before.property?.id ?? null) !== (now.property?.id ?? null)) changes.propertyId = now.property?.id ?? null
-  changes.loanSnapshot = { facts: now }
+  changes.loanSnapshot = { facts: now, ...(e.loanSnapshot?.comparisonId && { comparisonId: e.loanSnapshot.comparisonId }) }
   return changes
 }
 
@@ -558,7 +560,7 @@ export function selectRows(current: Pick<Estimate, 'program' | 'programName' | '
 /** The note logged on the file: "Selected FHA 30 Fixed · UWM · 6.250% on Nov 3". */
 export function selectedNote(e: Pick<Estimate, 'name' | 'program' | 'programName' | 'lenderName' | 'noteRate'>, onIso: string): string {
   const what = [estimateProgramName(e) ?? e.name, estimateLender(e), e.noteRate != null ? pct(e.noteRate) : null].filter(Boolean).join(' · ')
-  return `Selected ${what} on ${day(onIso.slice(0, 10))} (Scenarios & Estimate: "${e.name}").`
+  return `Selected ${what} on ${day(onIso.slice(0, 10))} (Estimates: "${e.name}").`
 }
 
 // ---------------------------------------------------------------------------

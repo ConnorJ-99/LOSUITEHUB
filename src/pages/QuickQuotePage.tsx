@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { cn } from 'cn'
 import { Button } from '@/components/ui/button'
 import { Card, confirmAction, DateInput, TextArea } from '@/components/shared'
+import { PickBorrowerDialog } from '@/components/estimates/PickBorrowerDialog'
 import { EmailQuoteDialog, type QuoteEmail } from '@/components/quickquote/EmailQuoteDialog'
 import { OptionCard } from '@/components/quickquote/OptionCard'
 import { QuotePreviewDialog } from '@/components/quickquote/QuotePreviewDialog'
@@ -19,7 +20,9 @@ import { useFeeTemplates } from '@/lib/api/pricing'
 import { useCatalog } from '@/lib/api/products'
 import { useProperties } from '@/lib/api/properties'
 import { saveQuoteToLoan, useDeleteQuote, useEstimatedScore, useQuickQuote, useRecentQuotes, useSaveQuote, type QuickQuote } from '@/lib/api/quickQuotes'
+import type { PipelineLoan } from '@/lib/api/types'
 import { useAuth } from '@/lib/auth/context'
+import { fullName } from '@/lib/pipeline/helpers'
 import { formatIsoDate, relativeTime, todayIso } from '@/lib/dates'
 import { QUICK_QUOTE_TEMPLATE, quoteFileName } from '@/lib/documents/quickQuote'
 import { describeChanges, factChanges, leadOption, loanFactsFromQuote, scenarioFromLoan } from '@/lib/quickquote/handoff'
@@ -128,9 +131,11 @@ function RecentQuotes({ currentId, onOpen, onNew }: { currentId: string | null; 
   )
 }
 
-/** Quick Quote: loan options in front of a new borrower before a full pre-qual. No pricing engine; rates are typed. */
+/** Quick quote, a mode of the Estimates page: loan options in front of a new borrower before a full pre-qual. No pricing engine; rates are typed. */
 export function QuickQuotePage() {
-  const [params, setParams] = useSearchParams()
+  const [params, setSearch] = useSearchParams()
+  // Stays in this mode; the file goes along so switching modes keeps the borrower.
+  const setParams = (p: { id?: string; loan?: string | null }, opts?: { replace: boolean }) => setSearch({ mode: 'quick', ...(p.loan && { loan: p.loan }), ...(p.id && { id: p.id }) }, opts)
   const navigate = useNavigate()
   const { state } = useAuth()
   const me = state.status === 'signedIn' ? state.user.id : null
@@ -142,6 +147,7 @@ export function QuickQuotePage() {
   const [sortedBy, setSortedBy] = useState<QuoteSortKey | null>(null)
   const [leadDialog, setLeadDialog] = useState<LeadNext | null>(null)
   const [emailing, setEmailing] = useState(false)
+  const [savingTo, setSavingTo] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
   const [previewFile, setPreviewFile] = useState<Blob | null>(null)
 
@@ -201,7 +207,7 @@ export function QuickQuotePage() {
       if (!cur.id) {
         setQ((x) => ({ ...x, id }))
         latest.current = { ...latest.current, id }
-        setParams({ id }, { replace: true })
+        setParams({ id, loan: cur.loanId }, { replace: true })
         setLoadedKey(`id:${id}`)
       }
       // A change made while this was saving still needs its own save.
@@ -293,6 +299,31 @@ export function QuickQuotePage() {
     else toast.success(`${lead.name} saved as a Lead with this quote`, { action: { label: 'Open file', onClick: () => navigate(`/loans/${lead.loanId}`) } })
   }
 
+  /** "Save to borrower": attaches this quote to the file picked (a copy, when it's already on another file). The file's own numbers don't change. */
+  const saveTo = async (target: PipelineLoan) => {
+    if (!target.borrower) return
+    const name = fullName(target.borrower)
+    const over = { contactId: target.borrower.id, loanId: target.id, fileName: name, scenario: { ...q.scenario, borrower: { name, email: target.borrower.email ?? '', phone: target.borrower.phone ?? '' } } }
+    try {
+      // Let an autosave that's on its way finish on the quote it belongs to.
+      await queue.current.catch(() => null)
+      let id: string | null
+      if (q.loanId) id = await save.mutateAsync({ contactId: over.contactId, loanId: over.loanId, scenario: over.scenario, id: null, options: q.options, note: q.note, validThrough: q.validThrough })
+      else {
+        id = await persist(over)
+        setQ((x) => ({ ...x, ...over, id }))
+        latest.current = { ...latest.current, ...over, id }
+        setLoadedKey(`id:${id}`)
+      }
+      if (!id) return
+      setSavingTo(false)
+      setParams({ id, loan: target.id })
+      toast.success(`Saved to ${name}'s file`, { action: { label: 'Open file', onClick: () => navigate(`/loans/${target.id}`) } })
+    } catch (e) {
+      toast.error((e as Error).message)
+    }
+  }
+
   const startPrequal = async () => {
     if (!q.scenario.borrower.name.trim()) return toast.error("Add the borrower's name.")
     if (!q.loanId) return setLeadDialog('prequal')
@@ -323,31 +354,35 @@ export function QuickQuotePage() {
   }
 
   const shown = q.options
-  const title = q.scenario.borrower.name.trim() || 'New quick quote'
+  const title = q.scenario.borrower.name.trim() || 'New quote'
   const where = q.loanId ? (
     <>
-      Quick Quote · on{' '}
+      On{' '}
       <Link to={`/loans/${q.loanId}`} className="text-primary underline-offset-2 hover:underline">
         {q.fileName ?? 'the borrower'}&apos;s file
       </Link>
     </>
   ) : (
-    'Quick Quote · not in pipeline yet'
+    'Not on a borrower file yet'
   )
 
   return (
     <div>
-      <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <p className="eyebrow mb-1.5">{where}</p>
-          <h1 className="text-[28px] leading-tight">{title}</h1>
-          <p className="mt-1 text-xs text-muted-foreground">{save.isPending ? 'Saving…' : q.sentAt ? `Sent ${formatIsoDate(q.sentAt.slice(0, 10))}` : q.id ? 'Saved' : q.scenario.borrower.name.trim() ? 'Saves when you change something' : 'Saves once it has a name'}</p>
+          <h2 className="text-lg leading-tight font-semibold">{title}</h2>
+          <p className="text-xs text-muted-foreground">
+            {where} · {save.isPending ? 'Saving…' : q.sentAt ? `Sent ${formatIsoDate(q.sentAt.slice(0, 10))}` : q.id ? 'Saved' : q.scenario.borrower.name.trim() ? 'Saves when you change something' : 'Saves once it has a name'}
+          </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <Button variant={q.loanId ? 'outline' : 'default'} onClick={() => (q.options.length ? setSavingTo(true) : toast.error('Add a loan option first.'))}>
+            <UserPlusIcon />
+            {q.loanId ? 'Save to another borrower' : 'Save to borrower'}
+          </Button>
           {!q.loanId ? (
             <Button variant="outline" onClick={() => (q.scenario.borrower.name.trim() ? setLeadDialog('stay') : toast.error("Add the borrower's name."))}>
-              <UserPlusIcon />
-              Save as lead
+              Save as new lead
             </Button>
           ) : (
             <Button variant="outline" onClick={() => navigate(`/loans/${q.loanId}`)}>
@@ -362,7 +397,7 @@ export function QuickQuotePage() {
             <PrinterIcon />
             {busy === 'preview' ? 'Making PDF…' : 'Preview & print'}
           </Button>
-          <Button onClick={email} disabled={!pdf.ready}>
+          <Button variant="outline" onClick={email} disabled={!pdf.ready}>
             <MailIcon />
             Email quote
           </Button>
@@ -446,6 +481,7 @@ export function QuickQuotePage() {
         </div>
       </div>
 
+      {savingTo && <PickBorrowerDialog title="Save to borrower" description="Saves this quote on the file you pick, under that borrower's name. The file's own numbers don't change." exceptId={q.loanId} onPick={saveTo} onClose={() => setSavingTo(false)} />}
       {leadDialog && (
         <SaveLeadDialog
           scenario={q.scenario}

@@ -69,6 +69,8 @@ export interface LoanFileData {
 export function useLoanFile(loanId: string) {
   return useQuery({
     queryKey: keys.loanFile(loanId),
+    // A blank id is an estimate with no borrower yet.
+    enabled: !!loanId,
     queryFn: async (): Promise<LoanFileData> => {
       const [milestones, steps, team] = await Promise.all([
         db().from('loan_milestones').select('milestone, reached_on').eq('loan_id', loanId),

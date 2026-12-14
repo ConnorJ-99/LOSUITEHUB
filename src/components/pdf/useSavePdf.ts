@@ -57,6 +57,16 @@ export function useSavePdf(loan: LoanProfile, onSend?: (documentId: string) => v
         toast.error(`This won't fit on one page even at 82% (${fit.pages} pages). ${tooLong}`)
         return null
       }
+      // An estimate with no borrower yet has no file to save to: download it.
+      if (!loan.id) {
+        const link = document.createElement('a')
+        link.href = URL.createObjectURL(fit.file)
+        link.download = doc.fileName
+        link.click()
+        setTimeout(() => URL.revokeObjectURL(link.href), 60_000)
+        toast.success(`Downloaded "${doc.fileName}". Save to a borrower to keep it on their file.`)
+        return null
+      }
       const id = await saveGeneratedPdf(loan.id, loan.organizationId, { ...doc, file: fit.file })
       await queryClient.invalidateQueries({ queryKey: keys.documents(loan.id) })
       if (quiet) return id

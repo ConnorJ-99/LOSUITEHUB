@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { FileTextIcon, XIcon } from 'lucide-react'
+import { FileTextIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from 'cn'
 import { Button } from '@/components/ui/button'
@@ -39,17 +39,18 @@ interface Props {
   onDuplicate: (e: Estimate) => void
   onSelect: (e: Estimate) => void
   onChangeForAll: () => void
-  onClose: () => void
 }
 
 type Edit = Partial<Pick<EstimateDraft, 'noteRate' | 'loanAmount'>>
 
 /** Compare: one column per estimate, the best value in each row highlighted, rate and down payment editable in place. */
-export function CompareEstimates({ loan, data, estimates, selectedId, readOnly, onOpen, onDuplicate, onSelect, onChangeForAll, onClose }: Props) {
+export function CompareEstimates({ loan, data, estimates, selectedId, readOnly, onOpen, onDuplicate, onSelect, onChangeForAll }: Props) {
   const [years, setYears] = useState(5)
   const [edits, setEdits] = useState<Record<string, Edit>>({})
   const pdf = useSavePdf(loan)
   const isPurchase = loan.purpose === 'purchase'
+  // No borrower yet (the Estimates page).
+  const scratch = !loan.id
 
   // Selected first, then the order they were made.
   const cols = [...estimates].sort((a, b) => Number(b.id === selectedId) - Number(a.id === selectedId))
@@ -124,11 +125,11 @@ export function CompareEstimates({ loan, data, estimates, selectedId, readOnly, 
 
   return (
     <div className="space-y-4">
-      <SendSavedPdf loan={loan} docId={pdf.sendingId} onClose={pdf.closeSend} />
+      {!scratch && <SendSavedPdf loan={loan} docId={pdf.sendingId} onClose={pdf.closeSend} />}
       <div className="flex flex-wrap items-start gap-2">
         <div className="mr-auto">
           <h3 className="text-lg font-bold">Compare estimates</h3>
-          <p className="text-sm text-muted-foreground">{cols.length} estimates · best value in each row highlighted{readOnly ? '' : ' · edit rate or down payment in place'}</p>
+          <p className="text-sm text-muted-foreground">{cols.length} option{cols.length === 1 ? '' : 's'} · best value in each row highlighted{readOnly ? '' : ' · edit rate or down payment in place'}</p>
         </div>
         <select aria-label="Horizon" className="h-7 rounded-md border bg-card px-2 text-sm" value={years} onChange={(e) => setYears(Number(e.target.value))}>
           {[3, 5, 7, 10].map((y) => (
@@ -145,10 +146,6 @@ export function CompareEstimates({ loan, data, estimates, selectedId, readOnly, 
         <Button size="sm" variant="outline" onClick={savePdf} disabled={pdf.saving || !pdf.ready || cols.length === 0}>
           <FileTextIcon />
           {pdf.saving ? 'Making PDF…' : 'Download comparison PDF'}
-        </Button>
-        <Button size="sm" variant="ghost" onClick={onClose}>
-          <XIcon />
-          Close
         </Button>
       </div>
       {cols.length > MAX_COMPARISON_OPTIONS && <p className="text-xs text-muted-foreground">The PDF shows the first {MAX_COMPARISON_OPTIONS}. Check fewer in the saved list to choose which.</p>}
@@ -270,7 +267,7 @@ export function CompareEstimates({ loan, data, estimates, selectedId, readOnly, 
               <Row label="Funds left after closing">
                 {cols.map((e) => (
                   <td key={e.id} className={cn(cell(false), tint(e))}>
-                    {mark(best('fundsLeft', e), `${formatCurrency(fig(e).fundsLeft)}${fig(e).reservesMonths != null ? ` · ${fig(e).reservesMonths} mo` : ''}`)}
+                    {scratch ? '—' : mark(best('fundsLeft', e), `${formatCurrency(fig(e).fundsLeft)}${fig(e).reservesMonths != null ? ` · ${fig(e).reservesMonths} mo` : ''}`)}
                   </td>
                 ))}
               </Row>
@@ -308,7 +305,7 @@ export function CompareEstimates({ loan, data, estimates, selectedId, readOnly, 
                         <Button size="sm" variant="outline" onClick={() => onDuplicate(e)}>
                           Duplicate
                         </Button>{' '}
-                        {e.id === selectedId ? (
+                        {scratch ? null : e.id === selectedId ? (
                           <span className="inline-flex h-7 items-center rounded-md border border-emerald-300 bg-emerald-50 px-2.5 text-[0.8rem] font-medium text-emerald-700">✓ Selected</span>
                         ) : (
                           <Button size="sm" className="bg-nurture text-white hover:bg-nurture/90" onClick={() => onSelect(e)}>

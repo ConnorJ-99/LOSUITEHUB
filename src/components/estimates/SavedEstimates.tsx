@@ -36,12 +36,14 @@ interface Props {
   onRestore: (e: Estimate) => void
   isPurchase: boolean
   readOnly?: boolean
+  /** No borrower yet: there's no file to select one for. */
+  scratch?: boolean
   /** Download the Loan Estimate PDF from the saved figures (closed files). */
   onPdf?: (e: Estimate) => void
 }
 
 /** Saved estimates: every estimate on the file with its saved numbers (a table on a computer, cards on a phone). */
-export function SavedEstimates({ estimates, selectedId, figuresOf, checked, onCheck, onOpen, onSelect, onRestore, isPurchase, readOnly, onPdf }: Props) {
+export function SavedEstimates({ estimates, selectedId, figuresOf, checked, onCheck, onOpen, onSelect, onRestore, isPurchase, readOnly, scratch, onPdf }: Props) {
   const [search, setSearch] = useState('')
   const [program, setProgram] = useState('')
   const [sort, setSort] = useState<Sort>('edited')
@@ -62,7 +64,7 @@ export function SavedEstimates({ estimates, selectedId, figuresOf, checked, onCh
   const down = (f: SavedFigures, e: Estimate) => (isPurchase && e.purchasePrice ? formatPercent((f.downPayment / e.purchasePrice) * 100, 2) : '—')
 
   return (
-    <Card title={`Saved estimates (${estimates.filter((e) => !e.archivedAt).length})`} description={readOnly ? 'Read only on a closed file. PDFs can still be downloaded from an open estimate.' : 'Autosaved · open any time · the selected one feeds the 1003, Overview, Prequal and letters'}>
+    <Card title={`${scratch ? 'Not on a file yet' : 'Saved estimates'} (${estimates.filter((e) => !e.archivedAt).length})`} description={readOnly ? 'Read only on a closed file. PDFs can still be downloaded from an open estimate.' : scratch ? 'Kept in this browser. Check the ones to save to a borrower.' : 'Autosaved · open any time · the selected one feeds the 1003, Overview, Prequal and letters'}>
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <div className="w-64 max-w-full">
           <SearchInput value={search} onChange={setSearch} placeholder="Search estimates…" />
@@ -151,7 +153,7 @@ export function SavedEstimates({ estimates, selectedId, figuresOf, checked, onCh
                     <Button size="sm" variant="outline" onClick={() => onRestore(e)}>
                       Restore
                     </Button>
-                  ) : status === 'draft' ? (
+                  ) : status === 'draft' && !scratch ? (
                     <Button size="sm" className="bg-nurture text-white hover:bg-nurture/90" onClick={() => onSelect(e)}>
                       Select for this file
                     </Button>

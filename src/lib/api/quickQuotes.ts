@@ -61,6 +61,7 @@ export const quoteKeys = {
   all: ['quickQuotes'] as const,
   recent: (userId: string) => ['quickQuotes', 'recent', userId] as const,
   one: (id: string) => ['quickQuotes', 'one', id] as const,
+  loan: (loanId: string) => ['quickQuotes', 'loan', loanId] as const,
   loExtras: (userId: string) => ['quickQuotes', 'loExtras', userId] as const,
 }
 
@@ -90,6 +91,18 @@ export function useQuickQuote(id: string | null) {
       const { data, error } = await db().from('quick_quotes').select(SELECT).eq('id', id!).maybeSingle()
       if (error) throw new Error(missingScript(error.message))
       return data ? toQuote(data as QuoteRow) : null
+    },
+  })
+}
+
+/** Every quick quote saved on a file (its read-only estimates list). */
+export function useLoanQuotes(loanId: string) {
+  return useQuery({
+    queryKey: quoteKeys.loan(loanId),
+    queryFn: async () => {
+      const { data, error } = await db().from('quick_quotes').select(SELECT).eq('loan_id', loanId).order('updated_at', { ascending: false })
+      if (error) throw new Error(missingScript(error.message))
+      return (data as QuoteRow[]).map(toQuote)
     },
   })
 }

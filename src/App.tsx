@@ -36,7 +36,7 @@ import { NewOpenHousePage } from '@/pages/NewOpenHousePage'
 import { PageSubmissionsPage } from '@/pages/PageSubmissionsPage'
 import { PublicPage } from '@/pages/PublicPage'
 import { ProductSearchPage } from '@/pages/ProductSearchPage'
-import { QuickQuotePage } from '@/pages/QuickQuotePage'
+import { EstimatesPage, QuickQuoteRedirect } from '@/pages/EstimatesPage'
 import { RefiBenchmarksPage } from '@/pages/RefiBenchmarksPage'
 import { SettingsPage } from '@/pages/SettingsPage'
 import { FEATURES } from '@/lib/features'
@@ -103,9 +103,9 @@ const router = createBrowserRouter([
       { path: 'loans/:loanId', element: <LoanPage /> },
       { path: 'loans/:loanId/intake', element: offOr(FEATURES.intakeInterview, <IntakePage />) },
       { path: 'product-search', element: <ProductSearchPage /> },
-      // Estimates is the Quick Quote until the Estimate and Comparison modes join it (step 3, 2026-12-13); old links keep working.
-      { path: 'estimates', element: <QuickQuotePage /> },
-      { path: 'quick-quote', element: <QuickQuotePage /> },
+      // Estimate, Quick quote and Comparison in one tool (Connor, 2026-12-14); old Quick Quote links open it there.
+      { path: 'estimates', element: <EstimatesPage /> },
+      { path: 'quick-quote', element: <QuickQuoteRedirect /> },
       { path: 'quick-links', element: offOr(FEATURES.quickLinks, <QuickLinksPage />) },
       { path: 'admin/lenders', element: <LendersPage /> },
       { path: 'admin/lenders/imports/:importId', element: <MatrixImportPage /> },

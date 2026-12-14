@@ -10,7 +10,7 @@ import { useFileRole } from '@/lib/api/fileRole'
 import { NO_COMP, netPoints, type EstimateComp } from '@/lib/calc/estimateComp'
 import { COMP_PAID_BY } from './CompFields'
 import { TERM_OPTIONS } from '@/components/profile/options'
-import { newProgramOption, useProgramList } from '@/lib/api/estimates'
+import { useProgramList } from '@/lib/api/estimates'
 import { useHotPrograms } from '@/lib/api/hotPrograms'
 import { hotFirst } from '@/lib/products/match'
 import { useProgramOptions } from '@/lib/api/loanPricing'
@@ -107,7 +107,7 @@ export function BuildEstimates({ loan, data, onClose, onCreated }: { loan: LoanP
     termMonths: d.termMonths ?? 360,
   })
   // Programs sent from Product Search (?programs=a,b) start checked.
-  if (!preselected && options.data && catalog.data) {
+  if (!preselected && (options.data || !loan.id) && catalog.data) {
     const ids = (params.get('programs') ?? '').split(',').filter(Boolean)
     if (ids.length) setRows(ids.map((id) => [...onFile, ...fromCatalog].find((p) => p.programId === id)).filter((p): p is Pick => !!p).map(rowFor))
     setPreselected(true)
@@ -139,7 +139,7 @@ export function BuildEstimates({ loan, data, onClose, onCreated }: { loan: LoanP
         const r = rows[i]
         // The first row of a program already on the file uses its option; every other row gets its own.
         let optionId = r.programOptionId && !used.has(r.programOptionId) && !data.list.some((e) => e.programOptionId === r.programOptionId) ? r.programOptionId : null
-        if (!optionId && r.programId) optionId = await newProgramOption(loan.id, loan.organizationId, r.programId)
+        if (!optionId && r.programId) optionId = await data.optionFor(r.programId)
         if (optionId) used.add(optionId)
         const created = await data.create({ ...drafts[i], programOptionId: optionId }, [], r.lenderId)
         ids.push(created.id)
@@ -158,7 +158,7 @@ export function BuildEstimates({ loan, data, onClose, onCreated }: { loan: LoanP
 
   const FILTERS: [Filter, string][] = [
     ['all', 'All'],
-    ['file', `On this file (${onFile.length})`],
+    ...(loan.id ? [['file', `On this file (${onFile.length})`] as [Filter, string]] : []),
     ...(hotIds.size ? [['hot', `Hot (${hotIds.size})`] as [Filter, string]] : []),
     ['fha', 'FHA'],
     ['conventional', 'Conv'],
@@ -180,7 +180,7 @@ export function BuildEstimates({ loan, data, onClose, onCreated }: { loan: LoanP
         </Button>
       </div>
       <div className="grid gap-4 lg:grid-cols-[20rem_minmax(0,1fr)]">
-        <Card title="Programs" description="On this file + catalog" contentClassName="p-0">
+        <Card title="Programs" description={loan.id ? 'On this file + catalog' : 'Your lender catalog'} contentClassName="p-0">
           <div className="space-y-2 p-3">
             <SearchInput label="Search programs" value={search} onChange={setSearch} placeholder="Search programs or lenders…" />
             <div className="flex flex-wrap gap-1.5">
@@ -220,12 +220,12 @@ export function BuildEstimates({ loan, data, onClose, onCreated }: { loan: LoanP
 
         <Card title={`Estimates to create · ${rows.length} row${rows.length === 1 ? '' : 's'}`} description={'Same program twice? Use "+ Add again" and change the rate, points, down payment or term.'} contentClassName="p-0">
           <div className="border-b bg-muted/30 p-3">
-            <p className="mb-2 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">Shared deal inputs · from the loan, used by every row</p>
+            <p className="mb-2 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">Shared deal inputs · {loan.id ? 'from the loan, ' : ''}used by every row</p>
             <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
               {isPurchase && <CurrencyInput label="Purchase price" value={shared.purchasePrice} onChange={(v) => setShared({ ...shared, purchasePrice: v })} />}
               <CurrencyInput label={isPurchase ? 'Appraised value' : 'Value'} value={shared.propertyValue} onChange={(v) => setShared({ ...shared, propertyValue: v })} placeholder={isPurchase ? 'Same as price' : formatCurrency(base.propertyValue)} />
               <DateInput label="Closing date" value={shared.closingDate} onChange={(v) => setShared({ ...shared, closingDate: v })} />
-              <Select label="Property" value={shared.propertyId} options={data.properties.map((p) => ({ value: p.id, label: p.addressLine }))} onChange={(v) => setShared({ ...shared, propertyId: v })} onClear={() => setShared({ ...shared, propertyId: null })} placeholder="TBD" />
+              {loan.id && <Select label="Property" value={shared.propertyId} options={data.properties.map((p) => ({ value: p.id, label: p.addressLine }))} onChange={(v) => setShared({ ...shared, propertyId: v })} onClear={() => setShared({ ...shared, propertyId: null })} placeholder="TBD" />}
               {isPurchase && <CurrencyInput label="Seller credit" value={shared.sellerCredits} onChange={(v) => setShared({ ...shared, sellerCredits: v })} />}
               {isPurchase && <CurrencyInput label="Earnest money" value={shared.earnestMoney} onChange={(v) => setShared({ ...shared, earnestMoney: v })} placeholder={formatCurrency(facts.earnestMoney)} />}
             </div>

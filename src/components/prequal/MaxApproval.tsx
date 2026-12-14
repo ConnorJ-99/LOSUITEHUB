@@ -130,7 +130,7 @@ export function MaxApprovalCard({
             {form.closingCosts != null
               ? 'Typed here for this what-if. Clear it to go back to the estimate.'
               : facts.selectedCosts != null
-                ? 'Blank: the Selected estimate on Scenarios & Estimate (fees, prepaids and points, less credits).'
+                ? 'Blank: the Selected estimate in Estimates (fees, prepaids and points, less credits).'
                 : 'Blank: your fee list at each price (Settings), else 3% of the price. Select an estimate to use its figure.'}
           </p>
         </Fold>

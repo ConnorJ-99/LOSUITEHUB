@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { keys } from '@/lib/api/client'
-import { createEstimate, fetchEstimates, fetchLoanFees, loanFeesKey, resetFees, saveFees, updateEstimate, useEstimates, useLoanFees } from '@/lib/api/estimates'
+import { createEstimate, fetchEstimates, fetchLoanFees, loanFeesKey, newProgramOption, resetFees, saveFees, updateEstimate, useEstimates, useLoanFees } from '@/lib/api/estimates'
 import { fetchFeeTemplates, useFeeTemplates, type SavedFeeTemplate } from '@/lib/api/pricing'
 import { fetchProperties, useProperties } from '@/lib/api/properties'
 import type { LoanProfile, Property } from '@/lib/api/types'
@@ -25,7 +25,7 @@ interface Loaded {
 
 /**
  * The Estimate tool's data and saves for one file, from what's loaded. Used
- * by the Scenarios & Estimate tab (useEstimateData) and by the assistant
+ * by the Estimates page (useEstimateData) and by the assistant
  * (loadEstimateData), so both price and save estimates the same way.
  */
 export function estimateDataFrom(loan: LoanProfile, { list, feeMap, rules, application, homes }: Loaded) {
@@ -52,7 +52,12 @@ export function estimateDataFrom(loan: LoanProfile, { list, feeMap, rules, appli
     return ready
   }
 
-  return { list, feesOf, figuresOf, factsFor, templates: rules, properties: homes, application, create, save, noFeeList: rules.length === 0 }
+  /** Saves fields that don't change the math (name, archived, its comparison). */
+  const update = (id: string, changes: Partial<EstimateDraft>) => updateEstimate(id, changes)
+  /** A program put on the file for an estimate to point at. */
+  const optionFor = (programId: string) => newProgramOption(loan.id, loan.organizationId, programId)
+
+  return { list, feesOf, figuresOf, factsFor, templates: rules, properties: homes, application, create, save, update, optionFor, noFeeList: rules.length === 0 }
 }
 
 /** Loads a file's estimate data outside a screen (the assistant). */
@@ -61,7 +66,7 @@ export async function loadEstimateData(loan: LoanProfile) {
   return { ...estimateDataFrom(loan, { list, feeMap, rules, application, homes }), refresh: async () => {} }
 }
 
-/** Everything Scenarios & Estimate loads for a file, and the saves it makes. */
+/** Everything the Estimates page loads for a file, and the saves it makes. */
 export function useEstimateData(loan: LoanProfile) {
   const estimates = useEstimates(loan.id)
   const fees = useLoanFees(loan.id)

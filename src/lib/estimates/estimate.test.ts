@@ -238,7 +238,7 @@ describe('names, status and select', () => {
   })
 
   it('logs the selection in words', () => {
-    expect(selectedNote({ name: 'FHA 3.5%', program: null, programName: 'FHA 30 Fixed', lenderName: 'UWM', noteRate: 6.25 }, '2026-11-03T15:00:00Z')).toBe('Selected FHA 30 Fixed · UWM · 6.250% on Nov 3 (Scenarios & Estimate: "FHA 3.5%").')
+    expect(selectedNote({ name: 'FHA 3.5%', program: null, programName: 'FHA 30 Fixed', lenderName: 'UWM', noteRate: 6.25 }, '2026-11-03T15:00:00Z')).toBe('Selected FHA 30 Fixed · UWM · 6.250% on Nov 3 (Estimates: "FHA 3.5%").')
   })
 })
 
