@@ -5,10 +5,11 @@
 // Before the borrower portal script has run, reads come back empty.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { newToken, sha256Hex } from '@/lib/documents/uploadRequests'
-import { myHomeInvite, numbersReady, portalInvite, portalUrl, readyLinkFor } from '@/lib/portal/messages'
+import { numbersReady, portalInvite, portalUrl, readyLinkFor } from '@/lib/portal/messages'
 import { PORTAL_LINK_DAYS, type RequestStatus } from '../../../supabase/functions/document-upload/portal'
 import { db, keys, unwrap } from './client'
 import { siteOrigin } from '@/lib/siteUrl'
+import { FEATURES } from '@/lib/features'
 
 const portalKey = (loanId: string) => ['portalLinks', loanId] as const
 const requestsKey = (loanId: string) => ['portalRequests', loanId] as const
@@ -115,24 +116,13 @@ export function useDraftPortalInvite(loanId: string) {
   })
 }
 
-/** The MyHome invite (MyHome's plain address) as a text or email draft in the Action Queue; open and closed files. */
-export function useDraftMyHomeInvite(loanId: string) {
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: (v: DraftTo & { firstName: string; loName: string; url: string; closed: boolean; channel: 'text' | 'email' }) => queueDrafts(v, `MyHome: ${v.name}`, myHomeInvite(v), [v.channel]),
-    onSettled: () => {
-      for (const k of [keys.queue(loanId), keys.today]) queryClient.invalidateQueries({ queryKey: k })
-    },
-  })
-}
-
 // ---------------------------------------------------------------------------
 // Publish to borrower
 // ---------------------------------------------------------------------------
 
 export const PUBLISHABLE_KINDS = ['preapproval_letter', 'fee_worksheet', 'loan_comparison'] as const
-/** Letters and estimate PDFs on any file; on a closed file, any document (MyHome's "My closing documents", Connor 2026-11-20). */
-export const isPublishable = (kind: string, stage?: string) => stage === 'closed' || (PUBLISHABLE_KINDS as readonly string[]).includes(kind)
+/** Letters and estimate PDFs on any file; on a closed file, any document once "Closing documents" is on in MyHome (or with upload links, as before). */
+export const isPublishable = (kind: string, stage?: string, closingDocuments = true) => (stage === 'closed' && closingDocuments) || (PUBLISHABLE_KINDS as readonly string[]).includes(kind)
 
 /** Published dates for the file's documents (id → when); `ready` is false before the borrower portal script has run. */
 export function usePublished(loanId: string) {
@@ -160,7 +150,7 @@ export function usePublishDocument(loanId: string) {
     mutationFn: async (v: { documentId: string; publish: boolean; userId: string | null; loName: string }): Promise<number> => {
       const doc = unwrap<{ id: string; organization_id: string; property_id: string | null }[]>(await db().from('loan_documents').select('id, organization_id, property_id').eq('id', v.documentId))[0]
       if (!doc) throw new Error('That document is gone.')
-      const open = v.publish && doc.property_id
+      const open = v.publish && FEATURES.messageDrafts && doc.property_id
         ? unwrap<{ id: string; contact_id: string; address_line: string }[]>(await db().from('portal_property_requests').select('id, contact_id, address_line').eq('loan_id', loanId).eq('property_id', doc.property_id).in('status', ['requested', 'in_progress']))
         : []
       unwrap(await db().from('loan_documents').update(v.publish ? { published_at: new Date().toISOString(), published_by: v.userId } : { published_at: null, published_by: null }).eq('id', v.documentId).select('id'))

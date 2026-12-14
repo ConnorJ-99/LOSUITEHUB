@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { FEATURES } from '@/lib/features'
+import { useMyHomeOn } from '@/lib/api/myhome'
 import { CalendarPlusIcon, CheckIcon, RefreshCwIcon, UserPlusIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -66,6 +67,9 @@ function ClosedLoanDetails({ loan, closed: c }: { loan: LoanProfile; closed: Clo
   })
   const set = <K extends keyof typeof form>(key: K) => (value: (typeof form)[K]) => setForm((f) => ({ ...f, [key]: value }))
   // Each borrower's estimated credit score on this loan (searchable on Closed loans).
+  // The value shows in MyHome only while Home value is on there.
+  const myHomeOn = useMyHomeOn(c.borrower ? [c.borrower.id] : [])
+  const myHomeValue = FEATURES.myHome && myHomeOn('home_value')
   const people = [c.borrower, ...c.coBorrowers].filter((p): p is NonNullable<typeof p> => !!p)
   const [scores, setScores] = useState<Record<string, number | null>>(() => Object.fromEntries(people.map((p) => [p.id, p.creditScore])))
   const changedScores = Object.fromEntries(people.filter((p) => scores[p.id] !== p.creditScore).map((p) => [p.id, scores[p.id]]))
@@ -167,7 +171,7 @@ function ClosedLoanDetails({ loan, closed: c }: { loan: LoanProfile; closed: Clo
             label="Appraised value at closing"
             value={form.appraisedValue}
             onChange={set('appraisedValue')}
-            hint={!FEATURES.myHome ? undefined : c.purpose === 'purchase' ? 'MyHome starts from the purchase price' : "MyHome's home value estimate starts here"}
+            hint={!myHomeValue ? undefined : c.purpose === 'purchase' ? 'MyHome starts from the purchase price' : "MyHome's home value estimate starts here"}
             span={2}
           />
           {people.map((p) => (
@@ -186,7 +190,7 @@ function ClosedLoanDetails({ loan, closed: c }: { loan: LoanProfile; closed: Clo
                 label="Estimated value"
                 value={form.estimatedValue}
                 onChange={set('estimatedValue')}
-                hint={FEATURES.myHome ? `Shown in MyHome as your estimate${c.home.estimatedValueOn ? ` · set ${formatIsoDate(c.home.estimatedValueOn)}` : ''}` : c.home.estimatedValueOn ? `Set ${formatIsoDate(c.home.estimatedValueOn)}` : undefined}
+                hint={myHomeValue ? `Shown in MyHome as your estimate${c.home.estimatedValueOn ? ` · set ${formatIsoDate(c.home.estimatedValueOn)}` : ''}` : c.home.estimatedValueOn ? `Set ${formatIsoDate(c.home.estimatedValueOn)}` : undefined}
                 span={2}
               />
               <Input label="Insurance carrier" value={form.insuranceCarrier ?? ''} onChange={(v) => set('insuranceCarrier')(v || null)} span={2} />

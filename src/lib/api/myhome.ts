@@ -1,14 +1,13 @@
-// MyHome from MPS-HQ's side (Stage 1, docs/plans/myhome.md): the primary
-// borrower's MyHome account on a file, "Send MyHome code to GHL"
-// (invite_to_myhome() makes the permanent code and link, then the ghl
-// function writes them to the GHL contact and adds the tag that starts
-// Connor's email workflow), "New code" and Turn off. Before the MyHome script
-// has run, reads come back null.
+// MyHome from MPS-HQ's side (docs/plans/myhome.md; MyHome v2, Connor
+// 2026-12-14): where each borrower's access stands, Invite / Reset passcode
+// (the `myhome` function makes the login and a temporary passcode and returns
+// it once; nothing is sent), Turn off, and which parts of MyHome are on for
+// the company and for one borrower. Before 20270324000000_myhome_v2.sql has
+// run, those reads come back null.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { FEATURES } from '@/lib/features'
 import { FunctionsHttpError } from '@supabase/supabase-js'
 import { db, unwrap } from './client'
-import { siteOrigin } from '@/lib/siteUrl'
+import { moduleOn, type MyHomeModule } from '../../../supabase/functions/myhome/access'
 
 export interface MyHomeAccount {
   id: string
@@ -62,51 +61,113 @@ export function useLinkMyHomeAccount() {
   })
 }
 
-export type SendCodeResult = { sent: true } | { skipped: string }
+// ---------------------------------------------------------------------------
+// Access: status, invite and reset (MyHome v2)
+// ---------------------------------------------------------------------------
 
-/** Invites the person if needed (or makes a new code), then sends the code and link to their GHL contact with the tag. */
-export function useSendMyHomeCode() {
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: async (v: { organizationId: string; loanId: string; contactId: string; newCode?: boolean }): Promise<SendCodeResult> => {
-      if (!FEATURES.ghl) throw new Error('GoHighLevel is switched off. Use Copy MyHome code.')
-      unwrap(await db().rpc('invite_to_myhome', { p_contact_id: v.contactId, p_new_code: v.newCode ?? false }))
-      const { data, error } = await db().functions.invoke<SendCodeResult>('ghl', {
-        body: { task: 'myhome_code', organizationId: v.organizationId, loanId: v.loanId, contactId: v.contactId, appUrl: siteOrigin() },
-      })
-      if (error) {
-        const detail = error instanceof FunctionsHttpError ? await error.context.json().catch(() => null) : null
-        throw new Error(detail?.error ?? 'The MyHome code was not sent to GHL.')
-      }
-      return data as SendCodeResult
+export interface MyHomeStatus {
+  contactId: string
+  accountId: string
+  state: 'not_invited' | 'invited' | 'expired' | 'active' | 'off'
+  invitedAt: string | null
+  expiresAt: string | null
+  lastSignedInAt: string | null
+}
+
+/** Where each person's MyHome stands (no row = never invited). Null = the MyHome v2 script hasn't run yet. */
+export function useMyHomeStatus(contactIds: string[]) {
+  return useQuery({
+    queryKey: ['myhomeStatus', ...[...contactIds].sort()],
+    enabled: contactIds.length > 0,
+    retry: false,
+    queryFn: async (): Promise<MyHomeStatus[] | null> => {
+      const r = await db().rpc('myhome_status', { p_contacts: contactIds })
+      if (r.error) return null
+      return (r.data as { contact_id: string; account_id: string; state: MyHomeStatus['state']; invited_at: string | null; expires_at: string | null; last_signed_in_at: string | null }[]).map((x) => ({
+        contactId: x.contact_id,
+        accountId: x.account_id,
+        state: x.state,
+        invitedAt: x.invited_at,
+        expiresAt: x.expires_at,
+        lastSignedInAt: x.last_signed_in_at,
+      }))
     },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: ['myhomeAccounts'] }),
   })
 }
 
-/** The MyHome message to paste into the CRM: their personal link and code (copy-only, LOS cleanup 2026-12-10). */
-export const myHomeCodeMessage = (firstName: string, link: string, code: string) =>
-  `Hi ${firstName}, here's your MyHome account: ${link}
-Your MyHome code is ${code}. Sign in with your email and this code. It's where you'll see your loan's progress and upload documents.`
-
-/**
- * Copy-only MyHome code (LOS cleanup, 2026-12-10): invites the person if
- * needed (a new code when asked), then gets their code and personal link from
- * myhome_code_for_copy() (20270317000000_myhome_code_copy.sql), which only
- * someone who can see the person can run. Nothing goes to GHL.
- */
-export function useCopyMyHomeCode() {
+/** Invites a borrower, or resets their passcode: a new link and temporary passcode, shown once. The old ones stop working. */
+export function useInviteToMyHome() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async (v: { contactId: string; firstName: string; newCode?: boolean }): Promise<string> => {
-      if (v.newCode) unwrap(await db().rpc('invite_to_myhome', { p_contact_id: v.contactId, p_new_code: true }))
-      const { data, error } = await db().rpc('myhome_code_for_copy', { p_contact_id: v.contactId })
-      if (error) throw new Error(/myhome_code_for_copy/.test(error.message) ? 'Run 20270317000000_myhome_code_copy.sql in Supabase first.' : error.message)
-      const row = (data as { code: string; token: string }[] | null)?.[0]
-      if (!row) throw new Error("The MyHome code couldn't be read.")
-      return myHomeCodeMessage(v.firstName, `${siteOrigin()}/myhome?invite=${row.token}`, row.code)
+    // The passcode isn't kept after the window that shows it closes.
+    gcTime: 0,
+    mutationFn: async (contactId: string): Promise<{ token: string; passcode: string }> => {
+      const { data, error } = await db().functions.invoke<{ token: string; passcode: string }>('myhome', { body: { action: 'invite', contactId } })
+      if (error) {
+        const detail = error instanceof FunctionsHttpError ? ((await error.context.json().catch(() => null)) as { error?: string } | null) : null
+        throw new Error(detail?.error ?? 'The invite did not go through. Try again.')
+      }
+      if (!data?.token || !data.passcode) throw new Error('The invite did not go through. Try again.')
+      return data
     },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: ['myhomeAccounts'] }),
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: ['myhomeStatus'] })
+      void queryClient.invalidateQueries({ queryKey: ['myhomeAccounts'] })
+    },
+  })
+}
+
+// ---------------------------------------------------------------------------
+// Which parts of MyHome are on
+// ---------------------------------------------------------------------------
+
+type Choices = Partial<Record<MyHomeModule, boolean>>
+
+/** The company's switches and these people's own choices. Null = the MyHome v2 script hasn't run yet. */
+export function useMyHomeChoices(contactIds: string[]) {
+  return useQuery({
+    queryKey: ['myhomeModules', ...[...contactIds].sort()],
+    retry: false,
+    queryFn: async (): Promise<{ company: Choices; own: Record<string, Choices> } | null> => {
+      const [c, o] = await Promise.all([
+        db().from('myhome_modules').select('module, enabled'),
+        contactIds.length ? db().from('myhome_module_overrides').select('contact_id, module, enabled').in('contact_id', contactIds) : Promise.resolve({ data: [], error: null }),
+      ])
+      if (c.error || o.error) return null
+      const own: Record<string, Choices> = {}
+      for (const x of o.data as { contact_id: string; module: MyHomeModule; enabled: boolean }[]) own[x.contact_id] = { ...own[x.contact_id], [x.module]: x.enabled }
+      return { company: Object.fromEntries((c.data as { module: MyHomeModule; enabled: boolean }[]).map((x) => [x.module, x.enabled])) as Choices, own }
+    },
+  })
+}
+
+/** Whether a part of MyHome is on for any of these people (none = the company's switch). Everything is off until this has loaded. */
+export function useMyHomeOn(contactIds: string[]): (m: MyHomeModule) => boolean {
+  const { data } = useMyHomeChoices(contactIds)
+  return (m) => !!data && (contactIds.length ? contactIds.some((id) => moduleOn(m, data.company, data.own[id])) : moduleOn(m, data.company))
+}
+
+/** The company's switch for one part (owners and admins). */
+export function useSetMyHomeModule() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (v: { organizationId: string; module: MyHomeModule; enabled: boolean; userId: string }) => {
+      const r = unwrap<{ module: string }[]>(await db().from('myhome_modules').upsert({ organization_id: v.organizationId, module: v.module, enabled: v.enabled, updated_by: v.userId }).select('module'))
+      if (!r.length) throw new Error('Only owners and admins can change this.')
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ['myhomeModules'] }),
+  })
+}
+
+/** One borrower's own choice; null takes it away, so they follow the company's. */
+export function useSetMyHomeOverride() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (v: { organizationId: string; contactId: string; module: MyHomeModule; enabled: boolean | null }) => {
+      if (v.enabled == null) unwrap(await db().from('myhome_module_overrides').delete().eq('contact_id', v.contactId).eq('module', v.module).select('module'))
+      else unwrap(await db().from('myhome_module_overrides').upsert({ organization_id: v.organizationId, contact_id: v.contactId, module: v.module, enabled: v.enabled }, { onConflict: 'contact_id,module' }).select('module'))
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ['myhomeModules'] }),
   })
 }
 
@@ -116,7 +177,10 @@ export function useTurnOffMyHome() {
     mutationFn: async (accountId: string) => {
       unwrap(await db().rpc('turn_off_myhome', { p_account_id: accountId }))
     },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: ['myhomeAccounts'] }),
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: ['myhomeStatus'] })
+      void queryClient.invalidateQueries({ queryKey: ['myhomeAccounts'] })
+    },
   })
 }
 

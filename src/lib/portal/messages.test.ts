@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { myHomeInvite, myHomeUrl, numbersReady, portalInvite, portalUrl, readyLinkFor } from './messages'
+import { inviteMessage, inviteUrl, myHomeUrl, numbersReady, portalInvite, portalUrl, readyLinkFor } from './messages'
 
 const url = portalUrl('https://app.mps.mortgage/', 'a'.repeat(64))
 
@@ -18,11 +18,12 @@ describe('portal messages', () => {
     expect(m.text).toBe(`Hi Maya, your numbers for 123 Main St are ready. View them here: ${url} - Connor`)
     expect(m.subject).toBe('Your numbers for 123 Main St')
   })
-  it('the MyHome invite carries the plain MyHome address and never the code', () => {
-    const m = myHomeInvite({ firstName: 'Maya', loName: 'Connor Jacquart', url: myHomeUrl('https://app.mps.mortgage'), closed: true })
-    expect(m.text).toBe("Hi Maya, here's MyHome, your account with MPS Mortgage. You can keep an eye on your home's value and equity, and find your closing documents: https://app.mps.mortgage/myhome Sign in with your email and the 6-digit MyHome code from our email. - Connor")
-    expect(m.subject).toBe('Your MyHome account')
-    expect(myHomeInvite({ firstName: 'Maya', loName: 'Connor', url: 'u', closed: false }).text).toContain('track your loan and send documents')
+  it('the MyHome invite has the link and the temporary passcode, from the file\'s loan officer', () => {
+    const link = inviteUrl('https://app.mps.mortgage/', 'b'.repeat(64))
+    expect(link).toBe(`https://app.mps.mortgage/myhome?invite=${'b'.repeat(64)}`)
+    expect(inviteMessage({ firstName: 'Maya', loName: 'Connor Jacquart', url: link, passcode: 'TESTPASS' })).toBe(
+      `Hi Maya, it's Connor with MPS Mortgage. Here's your MyHome link where you can see your pre-approval, loan estimates and properties: ${link}\n\nYour temporary passcode is TESTPASS. You'll set your own passcode the first time you log in.`,
+    )
   })
   it('numbers ready points to MyHome once they use it, else the portal link, else nowhere', () => {
     const token = 'a'.repeat(64)

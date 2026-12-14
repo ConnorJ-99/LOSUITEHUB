@@ -16,6 +16,7 @@ import { useDocumentCatalog, useRequestFiles } from '@/lib/api/uploadRequests'
 import { catalogConditionBody, catalogConditionKey, linkItemsFor, requestsUnder } from '@/lib/conditions/catalog'
 import { todayIso } from '@/lib/dates'
 import { FEATURES } from '@/lib/features'
+import { useMyHomeOn } from '@/lib/api/myhome'
 import { CATEGORY_LABEL, type CatalogCategory } from '@/lib/documents/uploadRequests'
 import { CONDITION_PARTIES, CONDITION_STATUSES, conditionCounts, guessParty, splitConditions, type Condition, type ConditionParty, type ConditionStatus } from '@/lib/loanfile/conditions'
 import type { StepResult } from '@/lib/loanfile/workflow'
@@ -55,6 +56,8 @@ export function ConditionsTab({ loan, step }: { loan: LoanProfile; step: StepRes
   const requests = useDocumentRequests(loan.id)
   const files = useRequestFiles(loan.id)
   const docs = useLoanDocuments(loan.id)
+  // "Show in MyHome" follows MyHome's Document uploads switch.
+  const myHomeOn = useMyHomeOn(loan.borrower ? [loan.borrower.id] : [])
   const people = useShareRecipients(loan.id)
   const catalog = useDocumentCatalog()
   const add = useAddConditions(loan.id, loan.organizationId)
@@ -186,7 +189,7 @@ export function ConditionsTab({ loan, step }: { loan: LoanProfile; step: StepRes
                 onChange={(changes) => change(c, changes)}
                 onRemove={async () => (await confirmAction('Remove this condition? Documents asked for under it stay on the file.', { confirmLabel: 'Remove', destructive: true })) && remove.mutate(c.id, { onError: (e) => toast.error(e.message) })}
               >
-                {FEATURES.myHome && loan.stage !== 'closed' && <MyHomeSwitch n={i + 1} c={c} requests={requestsUnder(c, asked)} people={people.data ?? []} busy={update.isPending} onChange={(changes, done) => change(c, changes, done)} />}
+                {FEATURES.myHome && myHomeOn('uploads') && loan.stage !== 'closed' && <MyHomeSwitch n={i + 1} c={c} requests={requestsUnder(c, asked)} people={people.data ?? []} busy={update.isPending} onChange={(changes, done) => change(c, changes, done)} />}
                 {docsUnder(requestsUnder(c, asked))}
               </ConditionRow>
             ))}

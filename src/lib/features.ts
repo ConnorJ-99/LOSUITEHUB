@@ -100,8 +100,12 @@ export const FEATURES = {
   // says "This page is no longer available."
   // ---------------------------------------------------------------------------
 
-  /** MyHome (off 2026-12-13): /myhome, the file's MyHome tab, "Show in MyHome" on conditions, "Ask in MyHome" on the 1003 and its Settings cards. */
-  myHome: false,
+  /**
+   * MyHome (off 2026-12-13, back on 2026-12-14 as MyHome v2): /myhome, the
+   * file's MyHome tab, Share in MyHome and Settings → MyHome. Which parts a
+   * borrower sees are the switches there, checked by the database, not here.
+   */
+  myHome: true,
   /** The borrower application (off 2026-12-13): /apply, the Application link buttons, the file's Application card and "Send application link". */
   borrowerApplication: false,
   /** Upload links (off 2026-12-13): /u/ links, Request documents, Send upload link, Request info and Publish to borrower. Documents already in stay under their conditions. */

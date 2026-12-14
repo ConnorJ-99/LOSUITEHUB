@@ -3,23 +3,21 @@
 // own), Renew and Turn off, plus the home requests they sent from the portal.
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
-import { CopyIcon, HomeIcon, LinkIcon, MailIcon, MessageSquareIcon, PlusIcon, PowerOffIcon, RefreshCwIcon, SendIcon } from 'lucide-react'
+import { CopyIcon, MailIcon, MessageSquareIcon, PlusIcon, PowerOffIcon, RefreshCwIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from 'cn'
 import { Button } from '@/components/ui/button'
-import { Card, confirmAction, CurrencyInput, copyText } from '@/components/shared'
-import { FEATURES } from '@/lib/features'
-import { askLabel, useHandleMyHomeAsk, useLinkMyHomeAccount, useMyHomeAccounts, useMyHomeAsks, useCopyMyHomeCode, useSendMyHomeCode, useTurnOffMyHome, type MyHomeAccount, type MyHomeAsk } from '@/lib/api/myhome'
-import { startNumbersUrl, useDraftMyHomeInvite, useDraftPortalInvite, useMakePortalLink, usePortalLinks, usePortalRequests, useSetRequestStatus, useTurnOffPortalLink, type PortalLink, type PortalRequest } from '@/lib/api/portal'
+import { MyHomePersonRow, type MyHomePerson } from '@/components/myhome/MyHomeAccess'
+import { Card, confirmAction, CurrencyInput } from '@/components/shared'
+import { askLabel, useHandleMyHomeAsk, useMyHomeAccounts, useMyHomeAsks, useMyHomeStatus, type MyHomeAsk } from '@/lib/api/myhome'
+import { startNumbersUrl, useDraftPortalInvite, useMakePortalLink, usePortalLinks, usePortalRequests, useSetRequestStatus, useTurnOffPortalLink, type PortalLink, type PortalRequest } from '@/lib/api/portal'
 import { useProfile } from '@/lib/api/settings'
 import type { LoanProfile } from '@/lib/api/types'
 import { useApplication } from '@/lib/api/urla'
 import { useAuth } from '@/lib/auth/context'
 import { formatIsoDate, relativeTime } from '@/lib/dates'
 import { formatCurrency } from '@/lib/format'
-import { myHomeUrl } from '@/lib/portal/messages'
 import { REQUEST_STATUS_LABEL } from '../../../supabase/functions/document-upload/portal'
-import { siteOrigin } from '@/lib/siteUrl'
 
 const copy = (url: string) =>
   navigator.clipboard
@@ -121,150 +119,6 @@ export function PortalCard({ loan }: { loan: LoanProfile }) {
   )
 }
 
-/**
- * The primary borrower's MyHome account (Stage 1): "Send MyHome code to GHL"
- * puts their permanent code and link on their GHL contact and adds the tag
- * that starts Connor's MyHome email workflow (nothing is sent from MPS-HQ
- * itself). New code (the old code and link stop working) and Turn off.
- * Copy link / Draft text / Draft email (Connor, 2026-11-23): MyHome's plain
- * address, which carries no code (they sign in with email + code), drafted
- * into the Action Queue like every file text; on open and closed files.
- */
-export function MyHomeLine({
-  organizationId,
-  loanId,
-  contactId,
-  name,
-  person,
-  loName,
-  closed,
-  account,
-  readOnly,
-}: {
-  organizationId: string
-  loanId: string
-  contactId: string
-  name: string
-  person: { firstName: string; phone: string | null; email: string | null }
-  loName: string
-  closed: boolean
-  account: MyHomeAccount | null
-  readOnly: boolean
-}) {
-  const send = useSendMyHomeCode()
-  // GHL is off (LOS cleanup, 2026-12-10): the code and link are copied for the CRM instead.
-  const copyCode = useCopyMyHomeCode()
-  const busy = send.isPending || copyCode.isPending
-  const off = useTurnOffMyHome()
-  const draft = useDraftMyHomeInvite(loanId)
-  const link = useLinkMyHomeAccount()
-  const hasEmail = !!person.email
-  const live = !!account && account.status !== 'off'
-  const url = myHomeUrl(siteOrigin())
-  const queue = (channel: 'text' | 'email') =>
-    draft.mutate(
-      { organizationId, loanId, contactId, name, phone: person.phone, email: person.email, firstName: person.firstName, loName, url, closed, channel },
-      { onSuccess: () => toast.success(`The ${channel} is waiting in the Action Queue. Nothing is sent until you press Send.`), onError: (e) => toast.error(e.message) },
-    )
-  const status = !account
-    ? FEATURES.ghl ? 'Not sent yet' : 'Code not given out yet'
-    : account.status === 'off'
-      ? 'Turned off'
-      : account.lastSignedInAt
-        ? `Signed in ${relativeTime(account.lastSignedInAt)}`
-        : account.codeSentAt
-          ? `Code ${FEATURES.ghl ? 'sent to GHL' : 'given out'} ${relativeTime(account.codeSentAt)}, not signed in yet`
-          : FEATURES.ghl ? 'Code not sent to GHL yet' : 'Code not given out yet'
-  // They made it themselves on the application (Connor, 2026-12-10).
-  const madeWord = account?.selfMade ? (account.limited ? 'Made their own account · sees only this file · ' : 'Made their own account · ') : ''
-  const linkAll = async () => {
-    if (!account || !(await confirmAction(`Link all of ${name}'s files to their MyHome? They made this account themselves and the email wasn't checked, so only do this when you know it's really them. Linked, it shows every file they're on, and their assets and budget.`, { confirmLabel: 'Link all their files' }))) return
-    link.mutate(account.id, { onSuccess: () => toast.success(`${name}'s MyHome now shows all their files`), onError: (e) => toast.error(e.message) })
-  }
-  const go = (newCode: boolean) =>
-    !FEATURES.ghl
-      ? copyCode.mutate({ contactId, firstName: person.firstName, newCode }, { onSuccess: (message) => void copyText(message, 'MyHome link and code'), onError: (e) => toast.error(e.message) })
-      : send.mutate(
-      { organizationId, loanId, contactId, newCode },
-      {
-        onSuccess: (r) => ('skipped' in r ? toast.warning(r.skipped) : toast.success(`${name}'s MyHome code and link are in GHL, and the "home management code" tag is on. Your GHL workflow sends the email.`)),
-        onError: (e) => toast.error(e.message),
-      },
-    )
-  const newCode = async () => {
-    if (!(await confirmAction(`Make a new MyHome code and link for ${name}? The old code and link stop working right away.${FEATURES.ghl ? ' The new ones go to GHL.' : ' The new ones are copied for you to send.'}`, { confirmLabel: 'New code' }))) return
-    go(true)
-  }
-  const turnOff = async () => {
-    if (!account || !(await confirmAction(`Turn off ${name}'s MyHome? They can't sign in until you send their code again.`, { confirmLabel: 'Turn off', destructive: true }))) return
-    off.mutate(account.id, { onSuccess: () => toast.success('MyHome turned off'), onError: (e) => toast.error(e.message) })
-  }
-  return (
-    <div className="flex flex-wrap items-center gap-1.5 rounded-md bg-muted/40 px-2 py-1.5">
-      <HomeIcon className="size-3.5 text-primary" />
-      <span className="text-xs font-semibold">MyHome</span>
-      <span className="mr-auto text-xs text-muted-foreground">
-        {madeWord}
-        {status}
-      </span>
-      {!readOnly && (
-        <>
-          {live && account?.limited && (
-            <Button size="xs" variant="outline" disabled={link.isPending} onClick={() => void linkAll()} title="They made this account on the application; it sees only this file until you link it">
-              <LinkIcon />
-              Link all their files
-            </Button>
-          )}
-          <Button
-            size="xs"
-            variant="outline"
-            disabled={!hasEmail || busy}
-            title={!hasEmail ? 'Add their email first: it is how they sign in' : FEATURES.ghl ? 'Puts their MyHome code and link in GHL and adds the "home management code" tag, which starts your GHL email' : 'Copies their MyHome link and code to paste into your CRM'}
-            onClick={() => go(false)}
-          >
-            {FEATURES.ghl ? <SendIcon /> : <CopyIcon />}
-            {!FEATURES.ghl ? 'Copy MyHome code' : live && account?.codeSentAt ? 'Send code again' : 'Send MyHome code to GHL'}
-          </Button>
-          {live && (
-            <>
-              <Button
-                size="xs"
-                variant="outline"
-                onClick={() =>
-                  void navigator.clipboard
-                    ?.writeText(url)
-                    .then(() => toast.success('MyHome link copied. They sign in with their email and MyHome code.'))
-                    .catch(() => toast.error(`Copy did not work. The link is ${url}`))
-                }
-                title={`${url} (no code in it: they sign in with their email and MyHome code)`}
-              >
-                <CopyIcon />
-                Copy link
-              </Button>
-              <Button size="xs" variant="outline" disabled={!person.phone || draft.isPending} title={person.phone ? 'Draft a text with the MyHome link (Action Queue)' : 'No phone on file'} onClick={() => queue('text')}>
-                <MessageSquareIcon />
-                Draft text
-              </Button>
-              <Button size="xs" variant="outline" disabled={!person.email || draft.isPending} title={person.email ? 'Draft an email with the MyHome link (Action Queue)' : 'No email on file'} onClick={() => queue('email')}>
-                <MailIcon />
-                Draft email
-              </Button>
-              <Button size="xs" variant="ghost" disabled={busy} onClick={() => void newCode()} title="A new code and link; the old ones stop working">
-                <RefreshCwIcon />
-                New code
-              </Button>
-              <Button size="xs" variant="ghost" disabled={off.isPending} onClick={() => void turnOff()}>
-                <PowerOffIcon />
-                Turn off
-              </Button>
-            </>
-          )}
-        </>
-      )}
-    </div>
-  )
-}
-
 export function RequestRow({ r, readOnly, showName }: { r: PortalRequest; readOnly?: boolean; showName?: boolean }) {
   const navigate = useNavigate()
   const setStatus = useSetRequestStatus()
@@ -301,46 +155,44 @@ export function RequestRow({ r, readOnly, showName }: { r: PortalRequest; readOn
 }
 
 /**
- * The MyHome card on a file's MyHome tab (Connor, 2026-11-24: its own tab, off
- * the Overview): the primary borrower's MyHome line (status, Send code to GHL,
- * Copy link, Draft text) and what they asked for from MyHome.
+ * The MyHome card on a file's MyHome tab: each borrower's access (Invite to
+ * MyHome, Reset passcode, Turn off access, what they see) and what they asked
+ * for from MyHome.
  */
-export function MyHomeCard({
-  loan,
-  person,
-  home,
-}: {
-  loan: LoanProfile
-  person: { id: string; firstName: string; lastName: string | null; phone: string | null; email: string | null } | null
-  home: { id: string; estimatedValue: number | null; estimatedValueOn: string | null } | null
-}) {
-  const accounts = useMyHomeAccounts(person ? [person.id] : [])
+export function MyHomeCard({ loan, people, home }: { loan: LoanProfile; people: MyHomePerson[]; home: { id: string; estimatedValue: number | null; estimatedValueOn: string | null } | null }) {
+  const ids = people.map((p) => p.contactId)
+  const status = useMyHomeStatus(ids)
+  const accounts = useMyHomeAccounts(ids)
   const asks = useMyHomeAsks(loan.id)
   const { state } = useAuth()
   const me = state.status === 'signedIn' ? state.user.id : null
   const lo = useProfile(loan.assignedLo?.id ?? me)
-  // Nothing before the MyHome script has run, or with no borrower.
-  if (!person || accounts.data === null || accounts.data === undefined) return null
-  const name = `${person.firstName} ${person.lastName ?? ''}`.trim()
+  if (status.data === undefined) return null
   return (
-    <Card title="MyHome" description="Their lifelong account: loan status and documents while the loan is open, goals while they get ready, and their home's value, equity and loan after closing.">
-      <MyHomeLine
-        organizationId={loan.organizationId}
-        loanId={loan.id}
-        contactId={person.id}
-        name={name}
-        person={{ firstName: person.firstName, phone: person.phone, email: person.email }}
-        loName={lo.data?.fullName ?? 'Your loan officer'}
-        closed={loan.stage === 'closed'}
-        account={accounts.data.find((a) => a.contactId === person.id) ?? null}
-        readOnly={loan.stage === 'lost'}
-      />
+    <Card title="MyHome access" description="Each borrower signs in with their own email and passcode. Nothing is sent from MPS-HQ: you copy the message and send it.">
+      {status.data === null ? (
+        <p className="text-sm text-muted-foreground">Invites turn on once the MyHome v2 database script has run.</p>
+      ) : (
+        <ul className="divide-y">
+          {people.map((p) => (
+            <MyHomePersonRow
+              key={p.contactId}
+              organizationId={loan.organizationId}
+              person={p}
+              status={status.data!.find((x) => x.contactId === p.contactId) ?? null}
+              account={accounts.data?.find((a) => a.contactId === p.contactId) ?? null}
+              loName={lo.data?.fullName || 'your loan officer'}
+              readOnly={loan.stage === 'lost'}
+            />
+          ))}
+        </ul>
+      )}
       {(asks.data?.length ?? 0) > 0 && (
         <div className="mt-3 border-t pt-3">
           <p className="mb-1.5 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">Asked from MyHome</p>
           <ul className="space-y-2">
             {asks.data!.map((a) => (
-              <AskRow key={a.id} loanId={loan.id} ask={a} home={home} firstName={person.firstName} />
+              <AskRow key={a.id} loanId={loan.id} ask={a} home={home} firstName={people[0]?.firstName ?? 'They'} />
             ))}
           </ul>
         </div>

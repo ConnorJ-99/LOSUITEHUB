@@ -16,6 +16,7 @@ import { useApplication, useRemoveBorrower } from '@/lib/api/urla'
 import { formatCurrency, formatPercent } from '@/lib/format'
 import { fullName } from '@/lib/pipeline/helpers'
 import { FEATURES } from '@/lib/features'
+import { useMyHomeOn } from '@/lib/api/myhome'
 import { RequestInfoDialog } from '@/components/conditions/RequestInfoDialog'
 import type { InfoTopic } from '../../../supabase/functions/document-upload/info'
 import { AddressesSection } from './AddressesSection'
@@ -43,6 +44,9 @@ import { cn } from 'cn'
  * validation as the sidebar's 1003 badge).
  */
 export function UrlaTab({ loan, validation = null, onCompleteFields }: { loan: LoanProfile; validation?: UrlaValidation | null; onCompleteFields?: () => void }) {
+  // "Ask in MyHome" follows MyHome's Document uploads switch.
+  const myHomeOn = useMyHomeOn(loan.borrower ? [loan.borrower.id] : [])
+  const askInMyHome = FEATURES.myHome && myHomeOn('uploads')
   const app = useApplication(loan.id)
   const properties = useProperties(loan.id)
   const removeBorrower = useRemoveBorrower(loan.id)
@@ -200,11 +204,11 @@ export function UrlaTab({ loan, validation = null, onCompleteFields }: { loan: L
 
           <div className="space-y-4">
             <PersonSection key={borrowerKey} loanId={loan.id} borrower={borrower} />
-            <AddressesSection loanId={loan.id} organizationId={loan.organizationId} borrower={borrower} onAsk={withPrequal && FEATURES.myHome ? () => setAsking('current_address') : undefined} />
-            <EmploymentSection loanId={loan.id} organizationId={loan.organizationId} borrower={borrower} onAsk={withPrequal && FEATURES.myHome ? () => setAsking('current_job') : undefined} />
+            <AddressesSection loanId={loan.id} organizationId={loan.organizationId} borrower={borrower} onAsk={withPrequal && askInMyHome ? () => setAsking('current_address') : undefined} />
+            <EmploymentSection loanId={loan.id} organizationId={loan.organizationId} borrower={borrower} onAsk={withPrequal && askInMyHome ? () => setAsking('current_job') : undefined} />
             <OtherIncomeSection loanId={loan.id} organizationId={loan.organizationId} borrower={borrower} />
-            <AssetsSection loanId={loan.id} organizationId={loan.organizationId} borrowers={borrowers} assets={assets} onAsk={withPrequal && FEATURES.myHome ? () => setAsking('account') : undefined} />
-            <LiabilitiesSection loanId={loan.id} organizationId={loan.organizationId} borrowers={borrowers} liabilities={liabilities} onAsk={withPrequal && FEATURES.myHome ? () => setAsking('debt') : undefined} />
+            <AssetsSection loanId={loan.id} organizationId={loan.organizationId} borrowers={borrowers} assets={assets} onAsk={withPrequal && askInMyHome ? () => setAsking('account') : undefined} />
+            <LiabilitiesSection loanId={loan.id} organizationId={loan.organizationId} borrowers={borrowers} liabilities={liabilities} onAsk={withPrequal && askInMyHome ? () => setAsking('debt') : undefined} />
             <RealEstateSection loan={loan} />
             <LoanInfoSection key={JSON.stringify(loanDetailsForKey)} loan={loan} subject={subject} scenario={scenario} assets={assets} />
             <DeclarationsSection key={`d-${declarationsKey}`} loanId={loan.id} borrower={borrower} isPurchase={isPurchase} />
