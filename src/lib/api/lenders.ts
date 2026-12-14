@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '@/lib/auth/context'
-import { pdfPages, sha256Hex } from '@/lib/documents/pdfText'
+import { readPdfPages, sha256Hex, type ReadPage } from '@/lib/documents/pdfText'
+import { todayIso } from '@/lib/dates'
+import { startsLater } from '@/lib/products/guideVersions'
 import { guessDocument, matchPrograms, type DocGuess } from '@/lib/products/docGuess'
 import type { LenderLoan } from '@/lib/products/lenderSummary'
 import type { LenderClause } from '@/lib/loans/mortgagee'
@@ -8,7 +10,8 @@ import type { ExistingLender, LenderCsvContact, LenderCsvFields, LenderCsvRow, L
 import { normalizeUrl } from '@/lib/quicklinks/links'
 import { splitIntoPassages, type ExtractedPassage } from '@/lib/products/passages'
 import { termMonths, type DocType, type Feature, type LenderChannel, type LenderStatus, type Lien, type MatrixPurpose, type ProductFamily, type ProgramTerm } from '@/lib/products/taxonomy'
-import type { GuidelineDocument } from './products'
+import { guidelinePagesReady, saveGuidelinePages, type ReadStatus } from './guidelinePages'
+import { toGuidelineDocument, type GuidelineDocument, type GuidelineDocumentRow } from './products'
 import { db, keys, unwrap } from './client'
 
 // ---------------------------------------------------------------------------
@@ -449,6 +452,8 @@ export interface LenderDocument extends GuidelineDocument {
   uploadedAt: string
   programIds: string[]
   passageCount: number
+  /** Whether every page's text is saved; undefined until the guideline pages script has run. */
+  readStatus?: ReadStatus
 }
 
 export function useLenderDocuments(lenderId: string) {
@@ -456,23 +461,17 @@ export function useLenderDocuments(lenderId: string) {
     queryKey: keys.lenderDocuments(lenderId),
     queryFn: async () =>
       unwrap<
-        { id: string; title: string; doc_type: GuidelineDocument['docType']; version_label: string | null; effective_date: string | null; page_count: number | null; storage_path: string | null; current: boolean; uploaded_at: string; guideline_document_programs: { program_id: string }[]; guideline_passages: { count: number }[] }[]
+        (GuidelineDocumentRow & { uploaded_at: string; read_status?: ReadStatus; guideline_document_programs: { program_id: string }[]; guideline_passages: { count: number }[] })[]
       >(
         await db()
           .from('guideline_documents')
-          .select('id, title, doc_type, version_label, effective_date, page_count, storage_path, current, uploaded_at, guideline_document_programs(program_id), guideline_passages(count)')
+          .select('*, guideline_document_programs(program_id), guideline_passages(count)')
           .eq('lender_id', lenderId)
           .order('uploaded_at', { ascending: false }),
       ).map(
         (d): LenderDocument => ({
-          id: d.id,
-          title: d.title,
-          docType: d.doc_type,
-          versionLabel: d.version_label,
-          effectiveDate: d.effective_date,
-          pageCount: d.page_count,
-          storagePath: d.storage_path,
-          current: d.current,
+          ...toGuidelineDocument(d),
+          readStatus: d.read_status,
           uploadedAt: d.uploaded_at,
           programIds: d.guideline_document_programs.map((l) => l.program_id),
           passageCount: d.guideline_passages[0]?.count ?? 0,
@@ -486,6 +485,10 @@ export interface PreparedFile {
   file: File
   sha256: string
   pageCount: number
+  /** Every page's text with its places. */
+  pages: ReadPage[]
+  /** Pages that are pictures, for the assistant to read after the upload. */
+  scanned: number
   passages: ExtractedPassage[]
   guess: DocGuess
   /** The title of the same file already uploaded for this lender, if any. */
@@ -498,8 +501,9 @@ export async function prepareGuidelineFile(lenderId: string, file: File): Promis
   if (file.size > 50 * 1024 * 1024) throw new Error(`${file.name} is over 50 MB.`)
   const sha256 = await sha256Hex(await file.arrayBuffer())
   const same = unwrap<{ title: string }[]>(await db().from('guideline_documents').select('title').eq('lender_id', lenderId).eq('sha256', sha256))
-  const pages = await pdfPages(await file.arrayBuffer())
-  return { file, sha256, pageCount: pages.length, passages: splitIntoPassages(pages), guess: guessDocument({ fileName: file.name, pages }), duplicateOf: same[0]?.title ?? null }
+  const read = await readPdfPages(await file.arrayBuffer())
+  const pages = read.map((p) => p.lines.map((l) => l[0]))
+  return { file, sha256, pageCount: pages.length, pages: read, scanned: read.filter((p) => p.source === 'unread').length, passages: splitIntoPassages(pages), guess: guessDocument({ fileName: file.name, pages }), duplicateOf: same[0]?.title ?? null }
 }
 
 /**
@@ -553,10 +557,12 @@ const safeName = (name: string) =>
     .replace(/^-|-$/g, '')
     .slice(0, 80) || 'document.pdf'
 
-/** Stores a prepared PDF with its passages and links it to programs. Undoes the upload if a later step fails. */
-export async function uploadGuidelineDocument(organizationId: string, u: UploadInput): Promise<{ documentId: string; pages: number; passages: number }> {
+/** Stores a prepared PDF with its pages and passages and links it to programs. One dated ahead waits for its date, and the one it replaces stays in use until then. Undoes the upload if a later step fails. */
+export async function uploadGuidelineDocument(organizationId: string, u: UploadInput): Promise<{ documentId: string; storagePath: string; pages: number; passages: number }> {
   const { file, sha256, passages, pageCount } = u.prepared
   if (u.prepared.duplicateOf) throw new Error(`This exact file is already uploaded as "${u.prepared.duplicateOf}".`)
+  const ready = await guidelinePagesReady()
+  const waits = ready && startsLater(u.effectiveDate, todayIso())
   const path = `${organizationId}/${u.lenderId}/${crypto.randomUUID().slice(0, 8)}-${safeName(file.name)}`
   const stored = await db().storage.from('guideline-files').upload(path, file, { contentType: 'application/pdf', upsert: false })
   if (stored.error) throw new Error(stored.error.message)
@@ -566,21 +572,23 @@ export async function uploadGuidelineDocument(organizationId: string, u: UploadI
     documentId = unwrap<{ id: string }>(
       await db()
         .from('guideline_documents')
-        .insert({ organization_id: organizationId, lender_id: u.lenderId, doc_type: u.docType, title: u.title.trim() || file.name, version_label: u.versionLabel, effective_date: u.effectiveDate, page_count: pageCount, sha256, storage_path: path })
+        .insert({ organization_id: organizationId, lender_id: u.lenderId, doc_type: u.docType, title: u.title.trim() || file.name, version_label: u.versionLabel, effective_date: u.effectiveDate, page_count: pageCount, sha256, storage_path: path, current: !waits })
         .select('id')
         .single(),
     ).id
     for (let i = 0; i < passages.length; i += 500) {
       unwrap(await db().from('guideline_passages').insert(passages.slice(i, i + 500).map((p) => ({ organization_id: organizationId, document_id: documentId, position: p.position, page: p.page, section_number: p.sectionNumber, heading: p.heading, body: p.body }))).select('id'))
     }
+    if (ready) await saveGuidelinePages(organizationId, documentId, u.prepared.pages)
     if (u.programIds.length) unwrap(await db().from('guideline_document_programs').insert(u.programIds.map((program_id) => ({ document_id: documentId, program_id, organization_id: organizationId }))).select('document_id'))
-    if (u.replacesId) unwrap(await db().from('guideline_documents').update({ current: false }).eq('id', u.replacesId).select('id'))
+    // The database marks the old one superseded now, or on the new one's date.
+    if (u.replacesId) unwrap(await db().from('guideline_documents').update(ready ? { superseded_by: documentId } : { current: false }).eq('id', u.replacesId).select('id'))
   } catch (e) {
     if (documentId) await db().from('guideline_documents').delete().eq('id', documentId)
     await db().storage.from('guideline-files').remove([path])
     throw e
   }
-  return { documentId: documentId!, pages: pageCount, passages: passages.length }
+  return { documentId: documentId!, storagePath: path, pages: pageCount, passages: passages.length }
 }
 
 export function useUploadGuidelineDocument(lenderId: string) {

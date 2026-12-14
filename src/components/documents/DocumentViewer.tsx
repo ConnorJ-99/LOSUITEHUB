@@ -2,12 +2,14 @@
 // (pdfjs-dist, drawn on a canvas), or a photo. Given a quote the AI read, it
 // jumps to that page and highlights the words (findQuote); when it can't
 // point to them (a scan, a photo, or a quote not on the page) it says so in
-// a yellow bar with what the AI read.
+// a yellow bar with what the AI read. Lender guides open here too (GuideViewer):
+// their pages' saved places point to words on a scan.
 import { useEffect, useRef, useState } from 'react'
 import { ChevronLeftIcon, ChevronRightIcon, Loader2Icon, MinusIcon, PlusIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { downloadDocument, type LoanDocument } from '@/lib/api/documents'
-import { findQuote } from '@/lib/documents/findQuote'
+import { findQuote, locatePieces } from '@/lib/documents/findQuote'
+import type { PageLine, PageSource } from '@/lib/documents/pageLines'
 import { openPdf } from '@/lib/documents/pdfText'
 
 type Pdf = Awaited<ReturnType<typeof openPdf>>
@@ -27,7 +29,16 @@ interface Box {
   height: number
 }
 
-export function DocumentViewer({ doc, target }: { doc: Pick<LoanDocument, 'id' | 'storagePath' | 'contentType' | 'fileName'>; target: ViewerTarget | null }) {
+interface Props {
+  doc: Pick<LoanDocument, 'id' | 'storagePath' | 'contentType' | 'fileName'>
+  target: ViewerTarget | null
+  /** Where the file comes from, when it isn't a loan file's document. */
+  load?: () => Promise<Blob>
+  /** A page's saved text, to point to words the PDF itself doesn't have (a scan). */
+  savedPage?: (page: number) => Promise<{ source: PageSource; lines: PageLine[] } | null>
+}
+
+export function DocumentViewer({ doc, target, load, savedPage }: Props) {
   const isPdf = (doc.contentType ?? '').includes('pdf') || doc.fileName.toLowerCase().endsWith('.pdf')
   const [pdf, setPdf] = useState<Pdf | null>(null)
   const [imageUrl, setImageUrl] = useState<string | null>(null)
@@ -36,6 +47,8 @@ export function DocumentViewer({ doc, target }: { doc: Pick<LoanDocument, 'id' |
   const [zoom, setZoom] = useState(1)
   const [boxes, setBoxes] = useState<Box[]>([])
   const [missed, setMissed] = useState(false)
+  /** The page's words were read from a picture, so the boxes are close, not exact. */
+  const [scan, setScan] = useState(false)
   const canvas = useRef<HTMLCanvasElement>(null)
   const frame = useRef<HTMLDivElement>(null)
 
@@ -48,7 +61,7 @@ export function DocumentViewer({ doc, target }: { doc: Pick<LoanDocument, 'id' |
     setImageUrl(null)
     setError(null)
     setPage(1)
-    downloadDocument(doc)
+    ;(load ? load() : downloadDocument(doc))
       .then(async (blob) => {
         if (gone) return
         if (isPdf) {
@@ -97,30 +110,50 @@ export function DocumentViewer({ doc, target }: { doc: Pick<LoanDocument, 'id' |
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
       task = p.render({ canvasContext: ctx, viewport }) as unknown as { cancel: () => void; promise: Promise<unknown> }
       await task.promise.catch(() => null)
-      if (cancelled || !target) {
+      if (cancelled) return
+      setScan(false)
+      // Nothing to point to, or another page than the one it's on.
+      if (!target || (!target.quote && target.value == null) || (savedPage && target.page && target.page !== page)) {
         setBoxes([])
         setMissed(false)
         return
       }
       const content = await p.getTextContent()
       const items = content.items.filter((i): i is typeof i & { str: string; transform: number[]; width: number; height: number } => 'str' in i)
-      const hit = findQuote(
-        items.map((i) => i.str),
-        target.quote,
-        target.value,
-      )
-      if (!hit) {
+      if (cancelled) return
+      const words = items.map((i) => i.str)
+      // A guide's quote is boxed from its first word to its last; a figure the AI read, by its whole cell.
+      const exact = savedPage ? locatePieces(words, target.quote) : []
+      const figure = savedPage ? null : findQuote(words, target.quote, target.value)
+      const hits = figure ? [{ ...figure, from: 0, to: 1 }] : exact
+      if (!hits.length && savedPage) {
+        const saved = await savedPage(page)
+        if (cancelled) return
+        const at = saved ? locatePieces(saved.lines.map((l) => l[0]), target.quote) : []
+        if (saved && at.length) {
+          const lines = saved.lines.filter((_, i) => at.some((p) => i >= p.first && i <= p.last))
+          setBoxes(lines.map(([, x, y, w, h]) => ({ left: x * viewport.width - 2, top: y * viewport.height - 2, width: w * viewport.width + 4, height: h * viewport.height + 4 })))
+          setMissed(false)
+          setScan(saved.source === 'scan')
+          requestAnimationFrame(() => frame.current?.querySelector('[data-hit]')?.scrollIntoView({ block: 'center', behavior: 'smooth' }))
+          return
+        }
+      }
+      if (!hits.length) {
         setBoxes([])
         setMissed(true)
         return
       }
       const found: Box[] = []
-      for (let k = hit.first; k <= hit.last; k++) {
+      for (const hit of hits) for (let k = hit.first; k <= hit.last; k++) {
         const it = items[k]
-        const x = it.transform[4]
+        if (!it.str.trim()) continue
+        const start = k === hit.first ? hit.from : 0
+        const end = k === hit.last ? hit.to : 1
+        const x = it.transform[4] + it.width * start
         const y = it.transform[5]
         const h = it.height || Math.abs(it.transform[3]) || 10
-        const [x1, y1, x2, y2] = viewport.convertToViewportRectangle([x, y, x + it.width, y + h])
+        const [x1, y1, x2, y2] = viewport.convertToViewportRectangle([x, y, x + it.width * (end - start), y + h])
         found.push({ left: Math.min(x1, x2) - 2, top: Math.min(y1, y2) - 2, width: Math.abs(x2 - x1) + 4, height: Math.abs(y2 - y1) + 4 })
       }
       setBoxes(found)
@@ -132,6 +165,8 @@ export function DocumentViewer({ doc, target }: { doc: Pick<LoanDocument, 'id' |
       cancelled = true
       task?.cancel()
     }
+    // savedPage is the same for as long as the document is.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pdf, page, zoom, target])
 
   const pages = pdf?.numPages ?? 1
@@ -162,10 +197,11 @@ export function DocumentViewer({ doc, target }: { doc: Pick<LoanDocument, 'id' |
         </Button>
       </div>
       {noPointer && (
-        <p className="bg-amber-50 px-3 py-1.5 text-xs text-amber-900">
-          Couldn't point to it on this page. The AI read: "{target!.quote || String(target!.value ?? '')}"
+        <p className="max-h-24 overflow-y-auto bg-amber-50 px-3 py-1.5 text-xs text-amber-900">
+          Couldn't point to it on this page. {savedPage ? 'The words on file' : 'The AI read'}: "{target!.quote || String(target!.value ?? '')}"
         </p>
       )}
+      {scan && <p className="bg-amber-50 px-3 py-1.5 text-xs text-amber-900">Read from a scan. The highlight shows the area, not the exact words: check them against the page.</p>}
       <div ref={frame} className="relative min-h-0 flex-1 overflow-auto bg-muted/40 p-3">
         {error && <p className="p-6 text-center text-sm text-destructive">{error}</p>}
         {!error && !pdf && !imageUrl && (

@@ -22,9 +22,12 @@ import { blankLender, guessStoredDocument, useDeleteLenderDocument, useLenderDoc
 import { queueMatrixReads, readMatrix, useCollectReads, usePendingImports, useQueuedReads, useStartTypedMatrix, type ApproveAllResult } from '@/lib/api/matrixImports'
 import { useAiStatus } from '@/lib/api/assistant'
 import { useLenderContacts, useLenderFiles, useLenderMatrixVersions, useLenderOverlays } from '@/lib/api/lenderPage'
-import { openGuidelinePdf, searchPassages, useCatalog, type Passage } from '@/lib/api/products'
+import { openGuide } from '@/components/guides/openGuide'
+import { GuideReading } from '@/components/lenders/GuideReading'
+import { searchPassages, useCatalog, type Passage } from '@/lib/api/products'
 import { useAuth } from '@/lib/auth/context'
 import { todayIso } from '@/lib/dates'
+import { guideLabel, guideState } from '@/lib/products/guideVersions'
 import { daysSince, isStale, oldestVerified, STALE_AFTER_DAYS } from '@/lib/products/stale'
 import { averageDaysToClose, lastMatrixUpdate, productRow } from '@/lib/products/lenderDetail'
 import { loanCounts } from '@/lib/products/lenderSummary'
@@ -287,6 +290,7 @@ function DocumentList({ lenderId, documents, programs, canEdit }: { lenderId: st
       setReading(null)
     }
   }
+  const today = todayIso()
   if (documents.length === 0) return <p className="text-sm text-muted-foreground">No documents yet.</p>
   const fail = { onError: (e: Error) => toast.error(e.message) }
   return (
@@ -304,6 +308,7 @@ function DocumentList({ lenderId, documents, programs, canEdit }: { lenderId: st
           )}
         </div>
       )}
+      {canEdit && <GuideReading lenderId={lenderId} documents={documents} aiReady={ai.data?.ready === true} />}
       <ul className="divide-y">
         {documents.map((d) => (
           <li key={d.id} className="py-2.5">
@@ -311,7 +316,7 @@ function DocumentList({ lenderId, documents, programs, canEdit }: { lenderId: st
               <div className={cn('min-w-0 flex-1', !d.current && 'text-muted-foreground')}>
                 <p className="text-sm font-medium">
                   {d.title}
-                  {!d.current && <span className="ml-2 rounded-full border px-2 py-0.5 text-[10px] font-normal">Superseded</span>}
+                  {guideLabel(d, documents, today) && <span className="ml-2 rounded-full border px-2 py-0.5 text-[10px] font-normal">{guideLabel(d, documents, today)}</span>}
                 </p>
                 <p className="text-xs text-muted-foreground">
                   {DOC_LABEL[d.docType]}
@@ -319,12 +324,13 @@ function DocumentList({ lenderId, documents, programs, canEdit }: { lenderId: st
                   {d.effectiveDate && ` · effective ${new Date(`${d.effectiveDate}T12:00:00`).toLocaleDateString('en-US')}`}
                   {d.pageCount != null && ` · ${d.pageCount} page${d.pageCount === 1 ? '' : 's'}`} · {d.passageCount} searchable passage{d.passageCount === 1 ? '' : 's'}
                   {d.pageCount != null && d.passageCount === 0 && ' (scanned? no text found)'}
+                  {d.readStatus === 'needs_scan' && ' · some pages are scans, not read yet'}
                 </p>
                 <p className="mt-0.5 text-xs">{d.programIds.length ? `Covers: ${programs.filter((p) => d.programIds.includes(p.id)).map((p) => p.name).join(', ')}` : <span className="text-amber-700">Not linked to a program yet</span>}</p>
               </div>
               <div className="flex flex-wrap gap-1">
                 {d.storagePath && (
-                  <Button size="sm" variant="ghost" onClick={() => openGuidelinePdf(d.storagePath!, null).catch((e: Error) => toast.error(e.message))}>
+                  <Button size="sm" variant="ghost" onClick={() => openGuide({ storagePath: d.storagePath! })}>
                     Open
                   </Button>
                 )}
@@ -353,11 +359,11 @@ function DocumentList({ lenderId, documents, programs, canEdit }: { lenderId: st
                       Programs
                     </Button>
                     <Button size="sm" variant="ghost" onClick={() => update.mutate({ id: d.id, current: !d.current }, fail)}>
-                      {d.current ? 'Mark superseded' : 'Mark current'}
+                      {d.current ? 'Mark superseded' : guideState(d, today) === 'waiting' ? 'Use it now' : 'Mark current'}
                     </Button>
-                    <Button size="sm" variant="ghost" onClick={async () => (await confirmAction(`Delete "${d.title}" and its searchable text? This can't be undone.`, { confirmLabel: 'Delete', destructive: true })) && remove.mutate(d, { onSuccess: () => toast.success('Deleted'), ...fail })}>
+                    {!d.supersededAt && <Button size="sm" variant="ghost" onClick={async () => (await confirmAction(`Delete "${d.title}" and its searchable text? This can't be undone.`, { confirmLabel: 'Delete', destructive: true })) && remove.mutate(d, { onSuccess: () => toast.success('Deleted'), ...fail })}>
                       Delete
-                    </Button>
+                    </Button>}
                   </>
                 )}
               </div>
@@ -416,7 +422,7 @@ function LenderSearch({ documents }: { documents: LenderDocument[] }) {
                 {p.heading && <p className="font-medium">{p.heading}</p>}
                 <p className="leading-relaxed">
                   {p.body}{' '}
-                  <button type="button" disabled={!doc?.storagePath} onClick={() => doc?.storagePath && openGuidelinePdf(doc.storagePath, p.page).catch((e: Error) => toast.error(e.message))} className="rounded bg-accent px-1.5 py-0.5 text-xs font-medium text-accent-foreground hover:underline disabled:no-underline">
+                  <button type="button" disabled={!doc?.storagePath} onClick={() => doc?.storagePath && openGuide({ storagePath: doc.storagePath, page: p.page, quote: p.body })} className="rounded bg-accent px-1.5 py-0.5 text-xs font-medium text-accent-foreground hover:underline disabled:no-underline">
                     p.{p.page}
                     {p.sectionNumber ? ` §${p.sectionNumber}` : ''}
                   </button>

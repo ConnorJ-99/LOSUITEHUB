@@ -8,10 +8,13 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { DateInput, FormGrid, Input, Select, ToggleChip, ToggleChipGroup } from '@/components/shared'
 import { useAiStatus } from '@/lib/api/assistant'
 import { keys } from '@/lib/api/client'
+import { readScannedPages } from '@/lib/api/guidelinePages'
 import { prepareGuidelineFile, useUploadGuidelineDocument, type LenderDocument, type LenderProgram, type PreparedFile } from '@/lib/api/lenders'
 import { readMatrix, useStartTypedMatrix } from '@/lib/api/matrixImports'
 import type { GuidelineDocument } from '@/lib/api/products'
 import { useAuth } from '@/lib/auth/context'
+import { formatIsoDate, todayIso } from '@/lib/dates'
+import { startsLater } from '@/lib/products/guideVersions'
 import { matchPrograms, productName } from '@/lib/products/docGuess'
 import { LIENS, PRODUCT_FAMILIES, termsSummary } from '@/lib/products/taxonomy'
 import { programFromGuess } from '@/lib/products/typedMatrix'
@@ -90,8 +93,21 @@ export function UploadDocumentDialog({ lenderId, programs, documents, onClose }:
     let uploaded = 0
     for (const r of ready) {
       try {
-        const { documentId } = await upload.mutateAsync({ lenderId, prepared: r.prepared!, docType: r.docType, title: r.title, versionLabel: r.versionLabel.trim() || null, effectiveDate: r.effectiveDate, programIds: r.programIds, replacesId: r.replacesId })
+        const { documentId, storagePath } = await upload.mutateAsync({ lenderId, prepared: r.prepared!, docType: r.docType, title: r.title, versionLabel: r.versionLabel.trim() || null, effectiveDate: r.effectiveDate, programIds: r.programIds, replacesId: r.replacesId })
         uploaded++
+        if (aiReady && r.prepared!.scanned > 0) {
+          // Pages that are pictures: read once in the background, then searchable.
+          readScannedPages(orgId, { id: documentId, storagePath }).then(
+            (n) => {
+              queryClient.invalidateQueries({ queryKey: keys.lenderDocuments(lenderId) })
+              if (n) toast.success(`${n} scanned page${n === 1 ? '' : 's'} of "${r.title}" read and searchable.`)
+            },
+            (e: Error) => {
+              queryClient.invalidateQueries({ queryKey: keys.lenderDocuments(lenderId) })
+              toast.error(`${r.title}, scanned pages: ${e.message} The Documents tab has Read scanned pages to carry on.`)
+            },
+          )
+        }
         const readable = (r.docType === 'matrix' || r.docType === 'guidelines') && r.prepared!.file.size <= MAX_MATRIX_BYTES
         if (aiReady && readable) {
           // The assistant reads it in the background; the result waits for review.
@@ -144,6 +160,7 @@ export function UploadDocumentDialog({ lenderId, programs, documents, onClose }:
         <ul className="space-y-3">
           {rows.map((r) => {
             const g = r.prepared?.guess
+            const waits = startsLater(r.effectiveDate, todayIso())
             const replaceable = documents.filter((d) => d.current && d.docType === r.docType)
             return (
               <li key={r.key} className={cn('rounded-lg border p-3', r.error && 'border-destructive/40')}>
@@ -170,6 +187,16 @@ export function UploadDocumentDialog({ lenderId, programs, documents, onClose }:
                         <Select label="Replaces" value={r.replacesId} options={replaceable.map((d) => ({ value: d.id, label: `${d.title}${d.versionLabel ? ` (${d.versionLabel})` : ''}` }))} onChange={(replacesId) => setRow(r.key, { replacesId })} onClear={() => setRow(r.key, { replacesId: null })} placeholder="Nothing (a new document)" span={4} />
                       )}
                     </FormGrid>
+                    {waits && (
+                      <p className="rounded-md bg-accent px-3 py-2 text-xs text-accent-foreground">
+                        Takes effect {formatIsoDate(r.effectiveDate)}. {r.replacesId ? 'The one it replaces stays in use until then.' : "Searches won't use it until then."}
+                      </p>
+                    )}
+                    {r.prepared.scanned > 0 && (
+                      <p className="text-xs text-muted-foreground">
+                        {r.prepared.scanned} page{r.prepared.scanned === 1 ? ' is a scan' : 's are scans'}. {aiReady ? 'The assistant reads each one once after the upload (about 4 cents a page).' : "They can't be searched until the assistant is on."}
+                      </p>
+                    )}
                     <p className="text-xs text-muted-foreground">
                       Looks like: {g.product.name} · {PRODUCT_FAMILIES.label[g.product.family]} · {LIENS.label[g.product.lien]}
                       {g.product.termOptions.length > 0 && ` · ${termsSummary(g.product.termOptions)}`}

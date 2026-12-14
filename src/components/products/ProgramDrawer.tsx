@@ -5,8 +5,11 @@ import { toast } from 'sonner'
 import { cn } from 'cn'
 import { Button } from '@/components/ui/button'
 import { ToggleChip, ToggleChipGroup } from '@/components/shared'
-import { openGuidelinePdf, searchPassages, useLenderDetail, useProgramGuidelines, type GuidelineDocument, type Passage } from '@/lib/api/products'
+import { openGuide } from '@/components/guides/openGuide'
+import { searchPassages, useLenderDetail, useProgramGuidelines, type GuidelineDocument, type Passage } from '@/lib/api/products'
+import { todayIso } from '@/lib/dates'
 import { formatPercent } from '@/lib/format'
+import { guideLabel } from '@/lib/products/guideVersions'
 import { defaultFilters, firstFilters, fitLine, gridOptions, matrixGrid, type GridFilters } from '@/lib/products/matrixGrid'
 import { DOC_TYPES, LENDER_STATUSES, MATRIX_PROPERTY_TYPES, MATRIX_PURPOSES, termsSummary } from '@/lib/products/taxonomy'
 import type { CheckItem, ProgramResult, Scenario } from '@/lib/products/types'
@@ -14,6 +17,8 @@ import { LenderMark } from './ProgramCard'
 
 type Tab = 'matrix' | 'requirements' | 'guidelines' | 'documents'
 const DOC_TYPE_LABEL: Record<GuidelineDocument['docType'], string> = { matrix: 'Matrix', guidelines: 'Guidelines', overlay_bulletin: 'Overlay bulletin', rate_sheet: 'Rate sheet' }
+
+type OpenDoc = (d: GuidelineDocument | undefined, page: number | null, quote?: string) => void
 
 interface Props {
   result: ProgramResult
@@ -29,8 +34,7 @@ export function ProgramDrawer({ result: r, scenario, onClose }: Props) {
   const guidelines = useProgramGuidelines(r.program.id)
   const docs = guidelines.data?.documents ?? []
   const matrixDoc = docs.find((d) => d.docType === 'matrix' && d.storagePath)
-  const open = (doc: GuidelineDocument | undefined, page: number | null) =>
-    doc?.storagePath ? openGuidelinePdf(doc.storagePath, page).catch((e: Error) => toast.error(e.message)) : toast.info('The PDF itself is stored when the lender is uploaded on the Lenders page (step 5).')
+  const open: OpenDoc = (doc, page, quote) => (doc?.storagePath ? openGuide({ storagePath: doc.storagePath, page, quote }) : toast.info('There is no PDF on file for this one (a pasted email, or a lender set up by hand).'))
 
   return (
     <DialogPrimitive.Root open onOpenChange={(o) => !o && onClose()}>
@@ -90,7 +94,7 @@ export function ProgramDrawer({ result: r, scenario, onClose }: Props) {
   )
 }
 
-function MatrixTab({ result: r, scenario, passages, docs, onOpen, onSearch }: { result: ProgramResult; scenario: Scenario | null; passages: Passage[]; docs: GuidelineDocument[]; onOpen: (d: GuidelineDocument | undefined, page: number | null) => void; onSearch: () => void }) {
+function MatrixTab({ result: r, scenario, passages, docs, onOpen, onSearch }: { result: ProgramResult; scenario: Scenario | null; passages: Passage[]; docs: GuidelineDocument[]; onOpen: OpenDoc; onSearch: () => void }) {
   const options = useMemo(() => gridOptions(r.program), [r.program])
   const [f, setF] = useState<GridFilters>(() => (scenario ? defaultFilters(r.program, scenario) : firstFilters(r.program)))
   const g = matrixGrid(r.program, f, scenario)
@@ -269,7 +273,7 @@ function RequirementsTab({ result: r, scenario }: { result: ProgramResult; scena
   )
 }
 
-function GuidelinesTab({ passages, docs, loading, onOpen }: { passages: Passage[]; docs: GuidelineDocument[]; loading: boolean; onOpen: (d: GuidelineDocument | undefined, page: number | null) => void }) {
+function GuidelinesTab({ passages, docs, loading, onOpen }: { passages: Passage[]; docs: GuidelineDocument[]; loading: boolean; onOpen: OpenDoc }) {
   const [q, setQ] = useState('')
   const [hits, setHits] = useState<Passage[] | null>(null)
   const [busy, setBusy] = useState(false)
@@ -277,7 +281,7 @@ function GuidelinesTab({ passages, docs, loading, onOpen }: { passages: Passage[
     if (!q.trim()) return setHits(null)
     setBusy(true)
     try {
-      setHits(await searchPassages(docs.map((d) => d.id), q))
+      setHits(await searchPassages(docs.filter((d) => d.current).map((d) => d.id), q))
     } catch (e) {
       toast.error((e as Error).message)
     } finally {
@@ -307,7 +311,7 @@ function GuidelinesTab({ passages, docs, loading, onOpen }: { passages: Passage[
   )
 }
 
-function PassageList({ passages, docs, onOpen }: { passages: Passage[]; docs: GuidelineDocument[]; onOpen: (d: GuidelineDocument | undefined, page: number | null) => void }) {
+function PassageList({ passages, docs, onOpen }: { passages: Passage[]; docs: GuidelineDocument[]; onOpen: OpenDoc }) {
   const docById = new Map(docs.map((d) => [d.id, d]))
   return (
     <ul className="space-y-3">
@@ -318,7 +322,7 @@ function PassageList({ passages, docs, onOpen }: { passages: Passage[]; docs: Gu
             {p.heading && <p className="font-medium">{p.heading}</p>}
             <p className="leading-relaxed">
               {p.body}{' '}
-              <button type="button" onClick={() => onOpen(doc, p.page)} className="rounded bg-accent px-1.5 py-0.5 text-xs font-medium text-accent-foreground hover:underline">
+              <button type="button" onClick={() => onOpen(doc, p.page, p.body)} className="rounded bg-accent px-1.5 py-0.5 text-xs font-medium text-accent-foreground hover:underline">
                 p.{p.page}
                 {p.sectionNumber ? ` §${p.sectionNumber}` : ''}
               </button>
@@ -331,7 +335,7 @@ function PassageList({ passages, docs, onOpen }: { passages: Passage[]; docs: Gu
   )
 }
 
-function DocumentsTab({ docs, onOpen }: { docs: GuidelineDocument[]; onOpen: (d: GuidelineDocument | undefined, page: number | null) => void }) {
+function DocumentsTab({ docs, onOpen }: { docs: GuidelineDocument[]; onOpen: OpenDoc }) {
   if (docs.length === 0) return <p className="text-sm text-muted-foreground">No documents for this program yet.</p>
   return (
     <ul className="divide-y rounded-lg border">
@@ -344,7 +348,7 @@ function DocumentsTab({ docs, onOpen }: { docs: GuidelineDocument[]; onOpen: (d:
               {d.versionLabel && ` · ${d.versionLabel}`}
               {d.effectiveDate && ` · effective ${new Date(`${d.effectiveDate}T12:00:00`).toLocaleDateString('en-US')}`}
               {d.pageCount && ` · ${d.pageCount} pages`}
-              {!d.current && ' · superseded'}
+              {guideLabel(d, docs, todayIso()) && ` · ${guideLabel(d, docs, todayIso())}`}
             </p>
           </div>
           <Button size="sm" variant="outline" onClick={() => onOpen(d, null)}>

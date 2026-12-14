@@ -2,50 +2,96 @@
 // line by line, for splitting into guideline passages. Scanned PDFs (images
 // only) come back with no text.
 
-import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist'
+import { getDocument, GlobalWorkerOptions, OPS } from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
+import { linesFromItems, pageSource, type PageLine, type PageSource, type RawItem } from './pageLines'
 
 GlobalWorkerOptions.workerSrc = workerUrl
 
-interface TextItem {
-  str: string
-  hasEOL: boolean
-  transform: number[]
+type Pdf = Awaited<ReturnType<typeof openPdf>>
+type Page = Awaited<ReturnType<Pdf['getPage']>>
+
+/** One page's lines of text with their places, in reading order. */
+async function linesOnPage(page: Page): Promise<PageLine[]> {
+  const viewport = page.getViewport({ scale: 1 })
+  const content = await page.getTextContent()
+  return linesFromItems(
+    content.items.filter((i) => 'str' in i) as RawItem[],
+    { width: viewport.width, height: viewport.height, toPage: (x, y) => viewport.convertToViewportPoint(x, y) },
+  )
 }
 
 /** Each page's lines of text, in reading order. */
 export async function pdfPages(data: ArrayBuffer): Promise<string[][]> {
-  const pdf = await getDocument({ data: new Uint8Array(data) }).promise
+  const pdf = await openPdf(data)
   const pages: string[][] = []
   for (let n = 1; n <= pdf.numPages; n++) {
     const page = await pdf.getPage(n)
-    const content = await page.getTextContent()
-    const lines: string[] = []
-    let line = ''
-    let lastY: number | null = null
-    for (const raw of content.items) {
-      if (!('str' in raw)) continue
-      const item = raw as TextItem
-      const y = item.transform[5]
-      // A new line when the text drops to a new baseline.
-      if (lastY !== null && Math.abs(y - lastY) > 2 && line.trim()) {
-        lines.push(line.trim())
-        line = ''
-      }
-      line += item.str
-      lastY = y
-      if (item.hasEOL) {
-        if (line.trim()) lines.push(line.trim())
-        line = ''
-        lastY = null
-      }
-    }
-    if (line.trim()) lines.push(line.trim())
-    pages.push(lines)
+    pages.push((await linesOnPage(page)).map((l) => l[0]))
     page.cleanup()
   }
   await pdf.destroy()
   return pages
+}
+
+export interface ReadPage {
+  page: number
+  source: PageSource
+  lines: PageLine[]
+}
+
+/** Every page's text with its places, and which pages are pictures (for the AI) or blank. No AI here. */
+export async function readPdfPages(data: ArrayBuffer): Promise<ReadPage[]> {
+  const pdf = await openPdf(data)
+  const pages: ReadPage[] = []
+  try {
+    for (let n = 1; n <= pdf.numPages; n++) {
+      const page = await pdf.getPage(n)
+      const lines = await linesOnPage(page)
+      // Only pages with little text are looked at more closely.
+      const little = lines.reduce((c, l) => c + l[0].length, 0) < 80
+      const source = await pageSource(lines, little && (await hasImage(page)), () => hasInk(page))
+      pages.push({ page: n, source, lines: source === 'pdf' ? lines : [] })
+      page.cleanup()
+    }
+  } finally {
+    await pdf.destroy()
+  }
+  return pages
+}
+
+async function hasImage(page: Page): Promise<boolean> {
+  const { fnArray } = await page.getOperatorList()
+  const images: number[] = [OPS.paintImageXObject, OPS.paintInlineImageXObject, OPS.paintImageMaskXObject]
+  return fnArray.some((f) => images.includes(f))
+}
+
+/** Draws a page on a new canvas with its long side this many pixels. */
+async function pageCanvas(page: Page, longSide: number): Promise<HTMLCanvasElement> {
+  const base = page.getViewport({ scale: 1 })
+  const viewport = page.getViewport({ scale: longSide / Math.max(base.width, base.height) })
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.round(viewport.width)
+  canvas.height = Math.round(viewport.height)
+  await page.render({ canvasContext: canvas.getContext('2d')!, viewport }).promise
+  return canvas
+}
+
+/** Whether anything is drawn on a page (more than a few specks). */
+async function hasInk(page: Page): Promise<boolean> {
+  const canvas = await pageCanvas(page, 300)
+  const { data } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height)
+  let dark = 0
+  for (let i = 0; i < data.length; i += 4) if (data[i] < 235 || data[i + 1] < 235 || data[i + 2] < 235) dark++
+  return dark > 20
+}
+
+/** A page as a picture for the AI to read (JPEG, base64 with no prefix). */
+export async function pageImage(pdf: Pdf, n: number): Promise<string> {
+  const page = await pdf.getPage(n)
+  const canvas = await pageCanvas(page, 2000)
+  page.cleanup()
+  return canvas.toDataURL('image/jpeg', 0.85).split(',')[1]
 }
 
 /** SHA-256 of a file, as hex (catches the same file uploaded twice). */

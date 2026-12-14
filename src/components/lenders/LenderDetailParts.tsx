@@ -9,7 +9,9 @@ import { ProgramDrawer } from '@/components/products/ProgramDrawer'
 import { LenderMark } from '@/components/products/ProgramCard'
 import { useDeleteProgram, useSaveLender, useSetProgramActive, type Lender, type LenderDocument, type LenderProgram } from '@/lib/api/lenders'
 import { CONTACT_ROLES, useAddOverlay, useDeleteLenderContact, useDeleteOverlay, useLenderContacts, useSaveLenderContact, useSetOverlayActive, type LenderContact, type LenderFile, type LenderOverlay } from '@/lib/api/lenderPage'
+import { todayIso } from '@/lib/dates'
 import { formatCurrency, formatPercent } from '@/lib/format'
+import { guideLabel } from '@/lib/products/guideVersions'
 import { browseResult, programSummary } from '@/lib/products/browse'
 import { groupProducts, licensedLine, type MatrixUpdate, type ProductRow } from '@/lib/products/lenderDetail'
 import { OFFER_TAGS, type OfferTag } from '@/lib/products/lenderSummary'
@@ -480,7 +482,7 @@ export function SidePanel({ lender, documents, update, onAllDocuments, onNotes, 
                 <span className="min-w-0">
                   <span className="block truncate font-medium">{d.title}</span>
                   <span className="block text-xs text-muted-foreground">
-                    {d.current ? 'Current' : 'Superseded'}
+                    {guideLabel(d, documents, todayIso()) ?? 'Current'}
                     {d.pageCount != null && ` · ${d.pageCount} page${d.pageCount === 1 ? '' : 's'}`} · {d.passageCount} section{d.passageCount === 1 ? '' : 's'} searchable
                   </span>
                 </span>

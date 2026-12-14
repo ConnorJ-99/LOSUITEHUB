@@ -1,13 +1,14 @@
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { BookOpenIcon, ExternalLinkIcon, MessageSquareIcon, PlusIcon, SearchIcon, SparklesIcon, Trash2Icon } from 'lucide-react'
+import { BookOpenIcon, MessageSquareIcon, PlusIcon, SearchIcon, SparklesIcon, Trash2Icon } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from 'cn'
 import { Button } from '@/components/ui/button'
 import { AiOffNote, Card, confirmAction } from '@/components/shared'
 import { useAiStatus } from '@/lib/api/assistant'
 import { keys } from '@/lib/api/client'
-import { openGuidelinePdf, useLogSearch } from '@/lib/api/products'
+import { openGuide } from '@/components/guides/openGuide'
+import { useLogSearch } from '@/lib/api/products'
 import { answerFromGuidelines, findPassages, readScenario, saveChatMessages, useAssistantChats, useAssistantUsage, useDeleteChat, type NewChatMessage } from '@/lib/api/productAssistant'
 import { relativeTime } from '@/lib/dates'
 import { applyReading, readChips, resultSummary, type ResultSummary } from '@/lib/products/assistant'
@@ -394,8 +395,8 @@ function Message({ item, selected, onSelect, onOpenInForm }: { item: Item; selec
                   {p.sectionNumber ? ` §${p.sectionNumber}` : ''} · p.{p.page}
                 </span>
                 {p.storagePath && (
-                  <button type="button" className="inline-flex items-center gap-1 font-medium text-primary hover:underline" onClick={() => openGuidelinePdf(p.storagePath!, p.page).catch((e: Error) => toast.error(e.message))}>
-                    <ExternalLinkIcon className="size-3" />
+                  <button type="button" className="inline-flex items-center gap-1 font-medium text-primary hover:underline" onClick={() => openGuide({ storagePath: p.storagePath!, page: p.page, quote: c.quote })}>
+                    <BookOpenIcon className="size-3" />
                     Open guideline at p.{p.page}
                   </button>
                 )}

@@ -33,6 +33,7 @@ import { CD_SCHEMA, CD_SYSTEM_PROMPT, CD_USER_PROMPT, MAX_CD_BYTES, normalizeCdR
 import { MATRIX_FORMAT_PROMPT, MATRIX_SYSTEM_PROMPT, MATRIX_USER_PROMPT, MAX_MATRIX_BYTES, normalizeMatrixReading, parseJsonReply } from './matrix.ts'
 import { SCENARIO_SCHEMA, SCENARIO_SYSTEM_PROMPT, normalizeScenarioRead } from './scenarioRead.ts'
 import { ANSWER_SCHEMA, ANSWER_SYSTEM_PROMPT, MAX_PASSAGES, answerPrompt, normalizeAnswer, type AnswerPassage } from './guidelineAnswer.ts'
+import { MAX_PAGE_IMAGE, PAGE_SCHEMA, PAGE_SYSTEM_PROMPT, PAGE_USER_PROMPT, normalizePageReading } from './guidelinePage.ts'
 import { MAX_EMAIL_CHARS, UPDATE_SCHEMA, UPDATE_SYSTEM_PROMPT, normalizeProposal, updatePrompt, type UpdateProgram } from './productUpdate.ts'
 import { LEAD_MODEL, LEAD_SCHEMA, LEAD_SYSTEM, buildLeadPrompt, leadDraftIssues, lookingFor, readLeadDraft, reachedOut, reworded, type LeadKind, type LeadThreadMessage } from './leadFollowup.ts'
 import { NURTURE_MODEL, NURTURE_READ_SCHEMA, NURTURE_READ_SYSTEM, NURTURE_WORD_SCHEMA, NURTURE_WORD_SYSTEM, buildNurtureReadPrompt, buildNurtureWordPrompt, isNurtureKind, nurtureDraftIssues, nurtureReworded, readNurtureDraft, readNurtureReading, type NurtureThreadMessage, type ReadMilestone } from './nurture.ts'
@@ -231,6 +232,7 @@ Deno.serve(async (request) => {
     if (task === 'matrix_batch_submit') return await handleMatrixBatchSubmit(db, body, userId, apiKey)
     if (task === 'matrix_batch_collect') return await handleMatrixBatchCollect(db, apiKey)
     if (task === 'scenario_read') return await handleScenarioRead(db, body, userId, apiKey)
+    if (task === 'guideline_page_read') return await handleGuidelinePageRead(db, body, userId, apiKey)
     if (task === 'guideline_answer') return await handleGuidelineAnswer(db, body, userId, apiKey)
     if (task === 'product_update_read') return await handleProductUpdateRead(db, body, userId, apiKey)
     if (task === 'document_read_now') return await handleDocumentReadNow(db, body, apiKey)
@@ -952,6 +954,71 @@ async function handleGuidelineAnswer(db: SupabaseClient, body: unknown, userId: 
     if ('error' in answer) throw new UserError(answer.error)
     await db.from('ai_runs').update({ status: 'succeeded', output: answer, model: usage.model, input_tokens: usage.input, output_tokens: usage.output }).eq('id', runId)
     return reply(200, { answer, runId })
+  } catch (e) {
+    return failRun(db, runId, usage, e)
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Read a scanned guideline page (Scenario Desk step 1)
+// ---------------------------------------------------------------------------
+
+/** Copying out a page: Sonnet. A matrix's numbers are still read by Opus for review. */
+const PAGE_MODEL = 'claude-sonnet-5-5'
+
+/** Reads one page waiting as a picture and saves its text. A page already read isn't read (or paid for) again. */
+async function handleGuidelinePageRead(db: SupabaseClient, body: unknown, userId: string, apiKey: string) {
+  const { documentId, page, image } = (body ?? {}) as { documentId?: unknown; page?: unknown; image?: unknown }
+  if (typeof documentId !== 'string' || !UUID.test(documentId) || !Number.isInteger(page)) return reply(400, { error: 'Missing or invalid page.' })
+  if (typeof image !== 'string' || !image || image.length > MAX_PAGE_IMAGE) return reply(400, { error: 'The page picture is missing or too large.' })
+
+  const found = await db.from('guideline_pages').select('id, organization_id, source').eq('document_id', documentId).eq('page', page as number).maybeSingle()
+  if (found.error || !found.data) return reply(400, { error: "That page wasn't found, or you don't have access." })
+  const row = found.data as { id: string; organization_id: string; source: string }
+  if (row.source !== 'unread') return reply(200, { already: true })
+  // Only the people who can save the page may spend on reading it.
+  const role = await db.from('organization_members').select('role').eq('organization_id', row.organization_id).eq('user_id', userId).maybeSingle()
+  if (!['owner', 'admin'].includes((role.data as { role: string } | null)?.role ?? '')) return reply(403, { error: 'Only owners and admins can have guides read.' })
+
+  const runId = await startRun(db, row.organization_id, null, 'guideline_page_read', { documentId, page }, PAGE_MODEL, userId)
+  const usage: Usage = { input: 0, output: 0, model: PAGE_MODEL }
+  try {
+    const params = {
+      model: PAGE_MODEL,
+      max_tokens: 16000,
+      system: PAGE_SYSTEM_PROMPT,
+      messages: [
+        {
+          role: 'user',
+          content: [
+            { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: image } },
+            { type: 'text', text: PAGE_USER_PROMPT },
+          ],
+        },
+      ],
+      output_config: { effort: 'low', format: { type: 'json_schema', schema: PAGE_SCHEMA } },
+      // If Sonnet declines on a safety check, the API retries on a suitable model itself.
+      betas: ['server-side-fallback-2026-07-01'],
+      fallbacks: 'default',
+    }
+    const res = await new Anthropic({ apiKey }).beta.messages.create(params as never)
+    usage.input += res.usage.input_tokens
+    usage.output += res.usage.output_tokens
+    usage.model = res.model
+    if (res.stop_reason === 'refusal') throw new UserError('The assistant declined to read this page.')
+    if (res.stop_reason === 'max_tokens') throw new UserError('This page has too much on it to read in one go.')
+    let raw: unknown
+    try {
+      raw = JSON.parse(replyText(res))
+    } catch {
+      throw new UserError('The assistant returned something unreadable. Try again.')
+    }
+    const reading = normalizePageReading(raw)
+    if ('error' in reading) throw new UserError(reading.error)
+    const saved = await db.from('guideline_pages').update({ source: reading.lines.length ? 'scan' : 'blank', lines: reading.lines, ai_run_id: runId }).eq('id', row.id).select('id')
+    if (saved.error || !saved.data?.length) throw new Error(`Could not save the page: ${saved.error?.message ?? 'not allowed'}`)
+    await db.from('ai_runs').update({ status: 'succeeded', output: { lines: reading.lines.length }, model: usage.model, input_tokens: usage.input, output_tokens: usage.output }).eq('id', runId)
+    return reply(200, { lines: reading.lines.length, runId })
   } catch (e) {
     return failRun(db, runId, usage, e)
   }

@@ -16,11 +16,15 @@ export const MAX_PASSAGE = 1800
 /** "5.2 Vesting", "Section 3.6 – High-LTV Purchases", "§7.1 Prepayment Penalty". */
 const NUMBERED = /^(?:section\s+|§\s*)?(\d{1,2}(?:\.\d{1,3}){1,3}|\d{1,2})\.?\s*[-–—:]?\s+([A-Za-z][^]{1,80})$/i
 const PAGE_NUMBER = /^(page\s*)?\d+(\s*(of|\/)\s*\d+)?$/i
+/** A bare number is a page number only at the very top or bottom of a page; in between it's a figure (a score in a matrix). */
+const isPageNumber = (line: string, at: number, count: number) => PAGE_NUMBER.test(line) && (!/^\d+$/.test(line) || at < 2 || at >= count - 2)
 
 /** A line that reads like a heading: numbered and short, or a short ALL-CAPS title. */
 export function headingOf(line: string): { sectionNumber: string | null; heading: string } | null {
   const t = line.trim()
   if (t.length > 90 || /[.;,]$/.test(t)) return null
+  // A table row as the AI copies it from a scan ("720 | 80% | 75%").
+  if (t.includes(' | ')) return null
   const m = NUMBERED.exec(t)
   if (m) {
     // A one-level number ("3 Eligibility") only counts when the title starts with a capital and isn't a sentence.
@@ -65,6 +69,16 @@ function chunk(text: string): string[] {
   return out
 }
 
+/**
+ * Passages for pages read from scans after the rest of the guide was saved:
+ * the same split, each on its own page, placed after the guide's other passages.
+ */
+export function passagesForPages(pages: { page: number; lines: string[] }[], startAt: number): ExtractedPassage[] {
+  const all: string[][] = []
+  for (const p of pages) all[p.page - 1] = p.lines
+  return splitIntoPassages(Array.from(all, (l) => l ?? [])).map((p) => ({ ...p, position: startAt + p.position }))
+}
+
 /** Each page's lines in, passages out: a new passage at every heading and at every page break (so each cites one page). */
 export function splitIntoPassages(pages: string[][]): ExtractedPassage[] {
   const skip = repeatedLines(pages)
@@ -85,9 +99,9 @@ export function splitIntoPassages(pages: string[][]): ExtractedPassage[] {
     const page = i + 1
     flush()
     bufferPage = page
-    for (const raw of lines) {
+    for (const [at, raw] of lines.entries()) {
       const line = raw.trim()
-      if (!line || PAGE_NUMBER.test(line) || skip.has(line.replace(/\d+/g, '#').toLowerCase())) continue
+      if (!line || isPageNumber(line, at, lines.length) || skip.has(line.replace(/\d+/g, '#').toLowerCase())) continue
       const h = headingOf(line)
       if (h) {
         flush()

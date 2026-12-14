@@ -7,6 +7,7 @@ import { NewLeadContext, type NewLeadPreset } from '@/components/leads/new-lead-
 import { NewLeadDialog } from '@/components/leads/NewLeadDialog'
 import { useNewMessageAlerts } from '@/components/messages/useNewMessageAlerts'
 import { FileTextsHost } from '@/components/messaging/FileTextsHost'
+import { GuideViewerHost } from '@/components/guides/GuideViewer'
 import { MobileAssistantButton } from '@/components/assistant/FileAssistant'
 import { FEATURES } from '@/lib/features'
 import { NotificationsBell } from '@/components/notifications/NotificationsBell'
@@ -121,6 +122,7 @@ export function AppShell({ user, preview }: { user: CurrentUser; preview: boolea
       </div>
       {!preview && <NewLeadDialog open={newLeadOpen} onOpenChange={setNewLeadOpen} preset={newLeadPreset} />}
       {!preview && <FileTextsHost />}
+      {!preview && <GuideViewerHost />}
       {!preview && FEATURES.inbox && <MessageWatchers />}
     </NewLeadContext.Provider>
   )

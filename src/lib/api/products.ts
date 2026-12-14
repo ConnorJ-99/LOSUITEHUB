@@ -352,7 +352,36 @@ export interface GuidelineDocument {
   pageCount: number | null
   storagePath: string | null
   current: boolean
+  /** Undefined until the guideline pages script has run. */
+  supersededAt?: string | null
+  supersededBy?: string | null
 }
+
+export interface GuidelineDocumentRow {
+  id: string
+  title: string
+  doc_type: GuidelineDocument['docType']
+  version_label: string | null
+  effective_date: string | null
+  page_count: number | null
+  storage_path: string | null
+  current: boolean
+  superseded_at?: string | null
+  superseded_by?: string | null
+}
+
+export const toGuidelineDocument = (d: GuidelineDocumentRow): GuidelineDocument => ({
+  id: d.id,
+  title: d.title,
+  docType: d.doc_type,
+  versionLabel: d.version_label,
+  effectiveDate: d.effective_date,
+  pageCount: d.page_count,
+  storagePath: d.storage_path,
+  current: d.current,
+  supersededAt: d.superseded_at,
+  supersededBy: d.superseded_by,
+})
 
 export interface Passage {
   id: string
@@ -373,22 +402,22 @@ interface PassageRow {
 }
 const toPassage = (p: PassageRow): Passage => ({ id: p.id, documentId: p.document_id, page: p.page, sectionNumber: p.section_number, heading: p.heading, body: p.body })
 
-/** The program's guideline documents (current ones first) and their text, in order. */
+/** The program's guideline documents (current ones first) and the current ones' text, in order. */
 export function useProgramGuidelines(programId: string) {
   return useQuery({
     queryKey: keys.programGuidelines(programId),
     queryFn: async () => {
-      const links = unwrap<{ document: { id: string; title: string; doc_type: GuidelineDocument['docType']; version_label: string | null; effective_date: string | null; page_count: number | null; storage_path: string | null; current: boolean } | null }[]>(
-        await db().from('guideline_document_programs').select('document:guideline_documents(id, title, doc_type, version_label, effective_date, page_count, storage_path, current)').eq('program_id', programId),
+      const links = unwrap<{ document: GuidelineDocumentRow | null }[]>(
+        await db().from('guideline_document_programs').select('document:guideline_documents(*)').eq('program_id', programId),
       )
       const documents: GuidelineDocument[] = links
         .map((l) => l.document)
         .filter((d): d is NonNullable<typeof d> => !!d)
-        .map((d) => ({ id: d.id, title: d.title, docType: d.doc_type, versionLabel: d.version_label, effectiveDate: d.effective_date, pageCount: d.page_count, storagePath: d.storage_path, current: d.current }))
+        .map(toGuidelineDocument)
         .sort((a, b) => Number(b.current) - Number(a.current) || a.title.localeCompare(b.title))
-      const ids = documents.map((d) => d.id)
+      const ids = documents.filter((d) => d.current).map((d) => d.id)
       const passages = ids.length
-        ? unwrap<PassageRow[]>(await db().from('guideline_passages').select('id, document_id, page, section_number, heading, body').in('document_id', ids).order('position').limit(500)).map(toPassage)
+        ? unwrap<PassageRow[]>(await db().from('guideline_passages').select('id, document_id, page, section_number, heading, body').in('document_id', ids).order('document_id').order('page').order('position').limit(500)).map(toPassage)
         : []
       return { documents, passages }
     },
@@ -400,11 +429,11 @@ export async function searchPassages(documentIds: string[], query: string): Prom
   const tsquery = guidelineQuery(query)
   if (!documentIds.length || !tsquery) return []
   return unwrap<PassageRow[]>(
-    await db().from('guideline_passages').select('id, document_id, page, section_number, heading, body').in('document_id', documentIds).textSearch('search', tsquery, { config: 'english' }).order('position').limit(30),
+    await db().from('guideline_passages').select('id, document_id, page, section_number, heading, body').in('document_id', documentIds).textSearch('search', tsquery, { config: 'english' }).order('page').order('position').limit(30),
   ).map(toPassage)
 }
 
-/** Opens a stored guideline PDF at a page (private bucket, short-lived link). */
+/** Opens a stored guideline PDF in a new tab (private bucket, short-lived link). Screens show guides with openGuide() instead. */
 export async function openGuidelinePdf(storagePath: string, page: number | null) {
   const { data, error } = await db().storage.from('guideline-files').createSignedUrl(storagePath, 600)
   if (error || !data) throw new Error(error?.message ?? 'Could not open the PDF.')

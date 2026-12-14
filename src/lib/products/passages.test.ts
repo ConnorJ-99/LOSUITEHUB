@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { headingOf, MAX_PASSAGE, splitIntoPassages } from './passages'
+import { headingOf, MAX_PASSAGE, passagesForPages, splitIntoPassages } from './passages'
 
 describe('headings', () => {
   it('numbered sections', () => {
@@ -46,7 +46,18 @@ describe('splitting a guideline into passages', () => {
     expect(long.every((p) => p.body.length <= MAX_PASSAGE && p.body.endsWith('.'))).toBe(true)
     expect(long.every((p) => p.heading === 'Reserves')).toBe(true)
   })
+  it('a number alone on its line inside a page is kept (a score in a matrix); at the top or bottom it is the page number', () => {
+    expect(splitIntoPassages([['12', 'Minimum score', 'for this tier is', '700', 'for a purchase and', '720', 'for cash out', 'in every state.', '12']])[0].body).toBe('Minimum score for this tier is 700 for a purchase and 720 for cash out in every state.')
+  })
   it('a scanned PDF with no text gives no passages', () => {
     expect(splitIntoPassages([[], []])).toEqual([])
+  })
+})
+
+describe('passages for pages read from scans', () => {
+  it('keep their page, follow the passages already there, and a table row is never a heading', () => {
+    expect(passagesForPages([{ page: 4, lines: ['LOAN LIMITS', 'FICO | LTV | CLTV', '720 | 80% | 85%'] }], 12)).toEqual([
+      { position: 12, page: 4, sectionNumber: null, heading: 'LOAN LIMITS', body: 'FICO | LTV | CLTV 720 | 80% | 85%' },
+    ])
   })
 })
