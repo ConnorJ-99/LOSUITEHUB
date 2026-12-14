@@ -135,7 +135,7 @@ function ModuleChoices({ organizationId, person }: { organizationId: string; per
   return (
     <div className="mt-2 rounded-lg border bg-muted/30 p-3">
       <p className="mb-2 text-xs text-muted-foreground">Only for {person.firstName}. Company defaults are in Settings, under MyHome.</p>
-      <div className="grid grid-cols-2 gap-x-3 gap-y-2 xl:grid-cols-4">
+      <div className="grid gap-x-3 gap-y-2 sm:grid-cols-2 xl:grid-cols-3">
         {MYHOME_MODULES.map((m) => (
           <Select
             key={m.id}
@@ -165,7 +165,7 @@ function InviteDialog({ person, loName, token, passcode, reset, onClose }: { per
           <DialogTitle>{reset ? `New passcode for ${person.firstName}` : `${person.firstName} is ready for MyHome`}</DialogTitle>
           <DialogDescription>Nothing was sent. Copy this and text or email it yourself. The passcode works for 7 days and isn't shown again after you close this.</DialogDescription>
         </DialogHeader>
-        <div className="space-y-3">
+        <div className="min-w-0 space-y-3">
           <p className="rounded-lg border bg-muted/40 p-3 text-sm break-words whitespace-pre-wrap">{message}</p>
           <CopyButton text={message} label="Copy message" what="Message" variant="default" />
           <CopyRow label="Link" value={url} />

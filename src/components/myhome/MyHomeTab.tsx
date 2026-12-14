@@ -12,12 +12,13 @@ import { RefreshCwIcon } from 'lucide-react'
 import { Card, EmptyState } from '@/components/shared'
 import { Button } from '@/components/ui/button'
 import { MyHomeCard } from '@/components/portal/PortalCard'
-import { useMyHomeExtraPayments, useMyHomeOn } from '@/lib/api/myhome'
+import { useMyHomeChoices, useMyHomeExtraPayments, useMyHomeOn } from '@/lib/api/myhome'
 import { useProperties } from '@/lib/api/properties'
 import type { LoanProfile } from '@/lib/api/types'
 import { useApplication } from '@/lib/api/urla'
 import { formatIsoDate, relativeTime } from '@/lib/dates'
 import { formatCurrency } from '@/lib/format'
+import { MYHOME_MODULES } from '../../../supabase/functions/myhome/access'
 import { AssetsCard } from './AssetsCard'
 import { BudgetCard } from './BudgetCard'
 import { GoalsCard } from './GoalsCard'
@@ -32,6 +33,9 @@ export function MyHomeTab({ loan }: { loan: LoanProfile }) {
   const person = loan.borrower
   const app = useApplication(loan.id)
   const on = useMyHomeOn(person ? [person.id] : [])
+  const choices = useMyHomeChoices(person ? [person.id] : [])
+  // Changing what they see loads the preview again by itself.
+  const shown = MYHOME_MODULES.filter((m) => on(m.id)).map((m) => m.id).join()
   // Refresh = load their MyHome again (after switching a condition on, publishing a letter…).
   const [round, setRound] = useState(0)
 
@@ -54,7 +58,7 @@ export function MyHomeTab({ loan }: { loan: LoanProfile }) {
         <div className="rounded-[2.5rem] bg-navy p-3 shadow-soft">
           <div className="h-[min(780px,calc(100vh-10rem))] overflow-y-auto rounded-[2rem] bg-[#FAFAF8]">
             <Suspense fallback={<p className="py-16 text-center text-sm text-muted-foreground">Loading…</p>}>
-              <MyHomePreview key={round} loanId={loan.id} />
+              {!choices.isLoading && <MyHomePreview key={`${round}:${shown}`} loanId={loan.id} />}
             </Suspense>
           </div>
         </div>
