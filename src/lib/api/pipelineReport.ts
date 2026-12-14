@@ -3,6 +3,7 @@
 // every file, everyone else their own. Read in pages, so nothing is cut off
 // at the database's row limit.
 import { useQuery } from '@tanstack/react-query'
+import { enteredClosed } from '@/lib/metrics/business'
 import { fullName } from '@/lib/pipeline/helpers'
 import type { LoanPurpose, PipelineStage } from '@/lib/pipeline/stages'
 import type { ReportFile, StageMove } from '@/lib/reports/pipelineReport'
@@ -52,6 +53,12 @@ export function usePipelineReportData() {
         readAll<Row>((a, b) => db().from('loans').select(SELECT).order('id').range(a, b)),
         readAll<MoveRow>((a, b) => db().from('loan_stage_history').select('loan_id, to_stage, lost_reason, changed_at').order('id').range(a, b)),
       ])
+      const movesOf = new Map<string, { toStage: PipelineStage; at: string }[]>()
+      for (const m of moves) {
+        const list = movesOf.get(m.loan_id) ?? []
+        list.push({ toStage: m.to_stage, at: m.changed_at })
+        movesOf.set(m.loan_id, list)
+      }
       return {
         files: rows.map((r) => {
           const person = (r.borrowers.find((b) => b.role === 'primary') ?? r.borrowers[0])?.contact
@@ -60,7 +67,7 @@ export function usePipelineReportData() {
             createdAt: r.created_at,
             stage: r.stage,
             stageChangedAt: r.stage_changed_at,
-            imported: !!r.import_key,
+            imported: !!r.import_key || enteredClosed(movesOf.get(r.id) ?? []),
             loId: r.assigned_lo_id,
             loName: r.lo ? r.lo.full_name || r.lo.email : null,
             borrower: person ? fullName({ firstName: person.first_name, lastName: person.last_name }) : 'No borrower',

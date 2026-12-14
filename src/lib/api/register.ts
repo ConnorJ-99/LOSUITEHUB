@@ -1,8 +1,9 @@
 import { useQuery } from '@tanstack/react-query'
 import type { CompSnapshot } from '@/lib/calc/loanComp'
 import type { RegisterLoan } from '@/lib/closed/register'
-import { db, num, unwrap } from './client'
+import { db, num } from './client'
 import { fetchLoanComp } from './loans'
+import { readAll } from './products'
 
 type CompKey = 'lead_source_type' | 'revenue_type' | 'revenue_value' | 'comp_plan_id' | 'comp_base_mode' | 'comp_base_bps' | 'comp_split_pct' | 'comp_member_type'
 
@@ -53,7 +54,7 @@ export function useRegisterLoans(lenders: { id: string; name: string }[] | undef
     queryKey: ['register', lenders?.length ?? 0],
     enabled: !!lenders,
     queryFn: async (): Promise<RegisterLoan[]> => {
-      const base = unwrap<Omit<Row, CompKey>[]>(await db().from('loans').select(SELECT).eq('stage', 'closed').limit(5000))
+      const base = await readAll<Omit<Row, CompKey>>((a, b) => db().from('loans').select(SELECT).eq('stage', 'closed').order('id').range(a, b))
       // Revenue and comp come through loan_comp_rows (not readable directly; files you process have none).
       const comp = await fetchLoanComp(null)
       const rows: Row[] = base.map((b) => {

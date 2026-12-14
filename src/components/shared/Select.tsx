@@ -31,6 +31,8 @@ export interface SelectProps<T extends string = string> {
   id?: string
   /** Adds a "Not set" choice that empties the field. */
   onClear?: () => void
+  /** Keep the label for screen readers only. */
+  hideLabel?: boolean
 }
 
 const NOT_SET = '__not_set__'
@@ -50,12 +52,13 @@ export function Select<T extends string = string>({
   span,
   id,
   onClear,
+  hideLabel,
 }: SelectProps<T>) {
   const autoId = useId()
   const ai = useAiFieldState(aiKey)
   const triggerId = id ?? autoId
   return (
-    <Field aiKey={aiKey} label={label} htmlFor={triggerId} required={required} hint={hint} error={error} span={span}>
+    <Field aiKey={aiKey} label={label} hideLabel={hideLabel} htmlFor={triggerId} required={required} hint={hint} error={error} span={span}>
       <BaseSelect
         // A clearable field stays controlled with '' so clearing shows the placeholder again.
         value={value ?? (onClear ? '' : undefined)}

@@ -1,44 +1,67 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
-import { TriangleAlertIcon } from 'lucide-react'
-import { Card, DateInput, EmptyState, PageHeader, Select } from '@/components/shared'
+import { DownloadIcon, FileTextIcon, TriangleAlertIcon } from 'lucide-react'
+import { toast } from 'sonner'
+import { cn } from 'cn'
+import { Button } from '@/components/ui/button'
+import { Card, DateInput, EmptyState, Select } from '@/components/shared'
+import { SectionTable } from '@/components/reports/SectionTable'
 import { useLenders } from '@/lib/api/lenders'
 import { useMetricsFiles } from '@/lib/api/metrics'
 import { useRegisterLoans } from '@/lib/api/register'
+import { useOrganization } from '@/lib/api/settings'
 import { useAuth } from '@/lib/auth/context'
 import { registerRow } from '@/lib/closed/register'
-import { todayIso } from '@/lib/dates'
+import { formatIsoDate, todayIso } from '@/lib/dates'
+import { downloadBlob, downloadText } from '@/lib/download'
 import { formatCurrency } from '@/lib/format'
-import { businessMetrics, lastMonths, metricsByLo, PERIODS, periodRange, type BusinessMetrics, type MetricsFilters, type PeriodId } from '@/lib/metrics/business'
+import { toCsv } from '@/lib/import/csv'
+import { businessMetrics, metricSections, metricYears, PERIODS, periodRange, type BusinessMetrics, type MetricsFilters, type PeriodId } from '@/lib/metrics/business'
+import { cellText } from '@/lib/reports/cellText'
+import { reportCsv, type ReportSection } from '@/lib/reports/pipelineReport'
 
 const ALL = 'all'
 const money = (v: number | null) => (v == null ? '—' : formatCurrency(v))
 const pct = (v: number | null) => (v == null ? '—' : `${v}%`)
 
-const TILES: { key: string; label: string; help: string; value: (m: BusinessMetrics) => string; sub?: (m: BusinessMetrics) => string | null }[] = [
-  { key: 'leads', label: 'New leads', help: 'Unique people with a new file in the period (imports left out)', value: (m) => String(m.newLeads) },
-  { key: 'active', label: 'Active clients', help: 'Borrowers working toward a loan today: Pre-Qualified through Clear to Close', value: (m) => String(m.activeClients), sub: () => 'Right now, not by period' },
-  { key: 'closed', label: 'Closed loans', help: 'Funded loans, counted on the funding date (else the closing date)', value: (m) => String(m.closedLoans) },
-  { key: 'volume', label: 'Funded volume', help: 'Total loan amount of the funded loans', value: (m) => money(m.fundedVolume) },
-  { key: 'avg', label: 'Average loan amount', help: 'Funded volume divided by closed loans', value: (m) => money(m.averageLoan) },
-  { key: 'conv', label: 'Lead-to-close conversion', help: "Of the period's new leads, the share whose file has closed so far", value: (m) => pct(m.conversionPct), sub: (m) => (m.newLeads ? `${m.convertedLeads} of ${m.newLeads} leads` : null) },
-  { key: 'gross', label: 'Gross revenue', help: 'Company compensation on the funded loans, before splits', value: (m) => money(m.grossRevenue) },
-  { key: 'lo', label: 'LO compensation', help: "Owed to loan officers, from each loan's comp snapshot", value: (m) => money(m.loComp) },
-  { key: 'company', label: 'Company revenue', help: 'Gross revenue less LO compensation (direct costs are not tracked yet)', value: (m) => money(m.companyRevenue) },
+const TILES: { label: string; help: string; value: (m: BusinessMetrics) => string; sub: (m: BusinessMetrics) => string }[] = [
+  { label: 'Closed loans', help: 'Counted on the funding date, else the closing date', value: (m) => String(m.closedLoans), sub: () => 'By funding date' },
+  { label: 'Volume', help: 'Total loan amount of the closed loans', value: (m) => money(m.fundedVolume), sub: (m) => `${money(m.averageLoan)} average` },
+  {
+    label: 'Pull-through',
+    help: 'Of the loans that ended in these dates, the share that closed. A loan counts once it has an application or reaches Under contract; it ends when it closes, or is marked Lost or moved to Nurture.',
+    value: (m) => pct(m.pullThroughPct),
+    sub: (m) => (m.endedLoans ? `${m.pulledThrough} of ${m.endedLoans} loans closed` : 'No loans ended'),
+  },
+  {
+    label: 'Days to close',
+    help: 'Average days from the application to funding (else closing). With no application date recorded, it starts the day the file reached Under contract or Application.',
+    value: (m) => (m.averageDaysToClose == null ? '—' : String(m.averageDaysToClose)),
+    sub: (m) => (m.daysToCloseLoans ? `Average of ${m.daysToCloseLoans} loan${m.daysToCloseLoans === 1 ? '' : 's'}` : 'No loans with both dates'),
+  },
+  { label: 'New leads', help: 'People with a new file in these dates. Old loans entered already closed are left out.', value: (m) => String(m.newLeads), sub: (m) => (m.newLeads ? `${pct(m.conversionPct)} closed so far` : 'None') },
+  { label: 'Active clients', help: 'Borrowers on a file from Pre-Qualified through Clear to Close', value: (m) => String(m.activeClients), sub: () => 'Today, not by dates' },
+  { label: 'Gross revenue', help: 'Company compensation on the closed loans, before splits', value: (m) => money(m.grossRevenue), sub: (m) => (m.missingRevenue ? `${m.missingRevenue} with none entered` : 'Before splits') },
+  { label: 'Company revenue', help: 'Gross revenue less loan officer comp. Other costs are not tracked.', value: (m) => money(m.companyRevenue), sub: (m) => `After ${money(m.loComp)} LO comp` },
 ]
 
 /**
- * Business metrics (Admin, owners and admins): leads, active clients, funded
- * loans, volume, conversion and revenue for a period, by loan officer and by
- * month. Read only; the money is the Closed loan register's.
+ * Reports → Production (owners and admins; pull-through, days to close and
+ * years added by Connor 2026-12-14): closed loans, volume, pull-through, days
+ * to close, leads and revenue for a date range, by loan officer, month and
+ * year, as a CSV or PDF. Read only; the money is the Closed loan register's.
  */
 export function BusinessMetricsPage() {
   const { state } = useAuth()
   const role = state.status === 'signedIn' ? state.user.role : null
   const allowed = role === 'owner' || role === 'admin'
   const today = todayIso()
-  const [period, setPeriod] = useState<PeriodId>('this_month')
-  const [f, setF] = useState<MetricsFilters>({ ...periodRange('this_month', today), loId: null, leadSource: null })
+  const [period, setPeriod] = useState<PeriodId>('ytd')
+  const [f, setF] = useState<MetricsFilters>({ ...periodRange('ytd', today), loId: null, leadSource: null })
+  const [tab, setTab] = useState('lo')
+  const [monthsOf, setMonthsOf] = useState<number | null>(null)
+  const [busy, setBusy] = useState(false)
+  const org = useOrganization()
   const lenders = useLenders()
   const closedLoans = useRegisterLoans(lenders.data?.map((l) => ({ id: l.id, name: l.name })))
   const files = useMetricsFiles()
@@ -51,112 +74,141 @@ export function BusinessMetricsPage() {
     return m
   }, [files.data, closed])
   const m = useMemo(() => businessMetrics(list, closed, f), [list, closed, f])
-  const byLo = useMemo(() => metricsByLo(list, closed, f, names), [list, closed, f, names])
-  const months = useMemo(() => lastMonths(today, 12).map((mo) => ({ ...mo, m: businessMetrics(list, closed, { ...f, from: mo.from, to: mo.to }) })).reverse(), [list, closed, f, today])
+  const sections = useMemo(() => metricSections(list, closed, f, names, today, monthsOf), [list, closed, f, names, today, monthsOf])
+  const years = useMemo(() => metricYears(list, closed), [list, closed])
+  const shown = sections.find((s) => s.id === tab) ?? sections[0]
 
   if (!allowed) return <EmptyState title="Owners and admins only" description="Production metrics are for owners and admins." />
-  const loading = files.isLoading || closedLoans.isLoading || lenders.isLoading
-  const error = files.error ?? closedLoans.error
+  const error = files.error ?? closedLoans.error ?? lenders.error
+  const loading = !error && (!files.isSuccess || !closedLoans.isSuccess)
+  const problem = f.from > f.to ? 'The "from" is after the "to".' : null
+  const ready = !loading && !error && !problem
 
   const pick = (id: PeriodId) => {
     setPeriod(id)
     if (id !== 'custom') setF({ ...f, ...periodRange(id, today) })
   }
+  const setDate = (patch: Partial<MetricsFilters>) => (setPeriod('custom'), setF({ ...f, ...patch }))
+
+  const dates = `${formatIsoDate(f.from)} to ${formatIsoDate(f.to)}`
+  const loName = f.loId ? (names.get(f.loId) ?? 'Unknown') : role === 'admin' ? 'Everyone' : 'Every file you can see'
+  const source = f.leadSource === 'company' ? 'Company-generated' : f.leadSource === 'self' ? 'Self-generated' : 'All lead sources'
+  const fileName = `production-${f.from}-to-${f.to}`
+  const summary: ReportSection = {
+    id: 'summary',
+    title: 'Summary',
+    note: dates,
+    columns: [{ label: 'Measure', kind: 'text', width: 1 }, { label: 'Figure', kind: 'text', width: 1 }, { label: 'Detail', kind: 'text', width: 1.5 }],
+    rows: TILES.map((t) => [t.label, t.value(m), t.sub(m)]),
+    empty: '',
+  }
+
+  const exportCsv = () => downloadText(`${fileName}.csv`, toCsv(reportCsv([summary, ...sections], [['Production report', dates], ['Loan officer', loName], ['Lead source', source], ['Made on', today]])), 'text/csv')
+
+  const exportPdf = async () => {
+    setBusy(true)
+    try {
+      const { reportPdf } = await import('@/components/pdf/render')
+      const company = [org.data?.name ?? 'MPS Mortgage LLC', org.data?.nmls ? `NMLS #${org.data.nmls}` : null].filter(Boolean).join(' · ')
+      const blob = await reportPdf({
+        title: 'Production report',
+        company,
+        meta: [dates, `Loan officer: ${loName}`, source, `Made ${formatIsoDate(today)}`],
+        sections: [summary, ...sections].map((s) => ({ ...s, totalRow: false, rows: s.rows.map((r) => r.map((c, i) => cellText(c, s.columns[i].kind))) })),
+      })
+      downloadBlob(`${fileName}.pdf`, blob)
+    } catch (e) {
+      toast.error(`The PDF couldn't be made: ${(e as Error).message}`)
+    } finally {
+      setBusy(false)
+    }
+  }
 
   return (
-    <>
-      <PageHeader
-        title="Production"
-        description={role === 'admin' ? 'Every file in the company.' : 'Only the files your login can see. Sign in with the Admin login to see the whole company.'}
-      />
-      <Card className="mb-4">
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+    <div className="space-y-3">
+      <div className="dense flex flex-wrap items-end gap-2">
+        <div className="w-36">
           <Select label="Period" value={period} options={PERIODS.map((p) => ({ value: p.id, label: p.label }))} onChange={(v) => pick(v as PeriodId)} />
-          <DateInput label="From" value={f.from} onChange={(from) => (setPeriod('custom'), setF({ ...f, from: from ?? f.from }))} />
-          <DateInput label="To" value={f.to} onChange={(to) => (setPeriod('custom'), setF({ ...f, to: to ?? f.to }))} />
+        </div>
+        <div className="w-36">
+          <DateInput label="From" value={f.from} onChange={(from) => from && setDate({ from })} error={problem ?? undefined} />
+        </div>
+        <div className="w-36">
+          <DateInput label="To" value={f.to} onChange={(to) => to && setDate({ to })} />
+        </div>
+        <div className="w-44">
           <Select label="Loan officer" value={f.loId ?? ALL} options={[{ value: ALL, label: 'Everyone' }, ...[...names.entries()].sort((a, b) => a[1].localeCompare(b[1])).map(([value, label]) => ({ value, label }))]} onChange={(v) => setF({ ...f, loId: v === ALL ? null : v })} />
+        </div>
+        <div className="w-40">
           <Select label="Lead source" value={f.leadSource ?? ALL} options={[{ value: ALL, label: 'All' }, { value: 'company', label: 'Company-generated' }, { value: 'self', label: 'Self-generated' }]} onChange={(v) => setF({ ...f, leadSource: v === ALL ? null : (v as 'company' | 'self') })} />
         </div>
-      </Card>
+        <div className="ml-auto flex items-center gap-2">
+          <Button variant="outline" onClick={exportCsv} disabled={!ready}>
+            <DownloadIcon />
+            CSV
+          </Button>
+          <Button onClick={() => void exportPdf()} disabled={!ready || busy || org.isLoading}>
+            <FileTextIcon />
+            {busy ? 'Making…' : 'PDF'}
+          </Button>
+        </div>
+      </div>
 
-      {loading && <p className="py-12 text-center text-sm text-muted-foreground">Loading…</p>}
-      {error && <EmptyState title="The metrics could not load" description={error.message} />}
-      {!loading && !error && (
-        <div className="space-y-4">
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+      {error ? (
+        <EmptyState title="The metrics could not load" description={error.message} />
+      ) : loading ? (
+        <p className="py-12 text-center text-sm text-muted-foreground">Loading…</p>
+      ) : problem ? (
+        <EmptyState title="Check the dates" description={problem} />
+      ) : (
+        <>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 2xl:grid-cols-8">
             {TILES.map((t) => (
-              <div key={t.key} className="rounded-xl border bg-white p-4 shadow-soft" title={t.help}>
-                <p className="text-xs font-medium text-muted-foreground">{t.label}</p>
-                <p className="mt-1 text-2xl font-bold tracking-tight tabular-nums">{t.value(m)}</p>
-                <p className="mt-1 text-[11px] leading-snug text-muted-foreground">{t.sub?.(m) ?? t.help}</p>
+              <div key={t.label} className="rounded-lg border bg-card px-3 py-2" title={t.help}>
+                <p className="text-xs text-muted-foreground">{t.label}</p>
+                <p className="text-lg leading-tight font-bold tabular-nums">{t.value(m)}</p>
+                <p className="text-[11px] text-muted-foreground">{t.sub(m)}</p>
               </div>
             ))}
           </div>
 
-          {m.missingRevenue > 0 && (
-            <p className="flex items-start gap-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
-              <TriangleAlertIcon className="mt-0.5 size-4 shrink-0" />
-              <span>
-                {m.missingRevenue} closed loan{m.missingRevenue === 1 ? ' has' : 's have'} no revenue entered, so the revenue figures leave {m.missingRevenue === 1 ? 'it' : 'them'} out.{' '}
-                <Link to="/reports?tab=register" className="font-medium underline">
-                  Open the Closed loan register
-                </Link>
-              </span>
+          {(m.missingRevenue > 0 || role !== 'admin') && (
+            <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+              {m.missingRevenue > 0 && (
+                <span className="inline-flex items-center gap-1.5 text-amber-700">
+                  <TriangleAlertIcon className="size-3.5 shrink-0" />
+                  <span>
+                    {m.missingRevenue} closed loan{m.missingRevenue === 1 ? ' has' : 's have'} no revenue entered, so the revenue figures are low.{' '}
+                    <Link to="/reports?tab=register" className="font-medium underline">
+                      Open the register
+                    </Link>
+                  </span>
+                </span>
+              )}
+              {role !== 'admin' && <span>Only the files your login can see. The Admin login sees the whole company.</span>}
             </p>
           )}
 
-          <Card title="By loan officer" description="Same period and filters. Active clients are as of today.">
-            <MetricsTable rows={byLo.map((r) => ({ key: r.loId ?? 'none', label: r.name, m: r.m }))} />
+          <Card>
+            <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+              <div className="inline-flex flex-wrap rounded-lg bg-muted p-0.5" role="tablist" aria-label="Production tables">
+                {sections.map((s) => (
+                  <button key={s.id} type="button" role="tab" aria-selected={s.id === shown.id} onClick={() => setTab(s.id)} className={cn('rounded-md px-3 py-1 text-sm', s.id === shown.id ? 'bg-card font-semibold text-primary shadow-sm' : 'text-muted-foreground hover:text-foreground')}>
+                    {s.title}
+                  </button>
+                ))}
+              </div>
+              {shown.id === 'month' && (
+                <div className="dense w-36">
+                  <Select label="Months of" hideLabel value={monthsOf === null ? ALL : String(monthsOf)} options={[{ value: ALL, label: 'Last 12 months' }, ...years.map((y) => ({ value: String(y), label: String(y) }))]} onChange={(v) => setMonthsOf(v === ALL ? null : Number(v))} />
+                </div>
+              )}
+              <p className="text-xs text-muted-foreground">{shown.note}</p>
+            </div>
+            <SectionTable section={shown} />
           </Card>
-
-          <Card title="By month" description="The last 12 months, with the loan officer and lead source filters. Active clients are only shown as of today, above.">
-            <MetricsTable rows={months.map((mo) => ({ key: mo.from, label: mo.label, m: mo.m }))} noActive />
-          </Card>
-        </div>
+        </>
       )}
-    </>
-  )
-}
-
-function MetricsTable({ rows, noActive }: { rows: { key: string; label: string; m: BusinessMetrics }[]; noActive?: boolean }) {
-  if (!rows.length) return <p className="text-sm text-muted-foreground">Nothing in this period.</p>
-  const cols: [string, (m: BusinessMetrics) => string][] = [
-    ['Leads', (m) => String(m.newLeads)],
-    ...(noActive ? [] : ([['Active', (m: BusinessMetrics) => String(m.activeClients)]] as [string, (m: BusinessMetrics) => string][])),
-    ['Closed', (m) => String(m.closedLoans)],
-    ['Volume', (m) => money(m.fundedVolume)],
-    ['Avg loan', (m) => money(m.averageLoan)],
-    ['Conversion', (m) => pct(m.conversionPct)],
-    ['Gross', (m) => money(m.grossRevenue)],
-    ['LO comp', (m) => money(m.loComp)],
-    ['Company', (m) => money(m.companyRevenue)],
-  ]
-  return (
-    <div className="-mx-1 overflow-x-auto">
-      <table className="w-full min-w-[720px] text-sm tabular-nums">
-        <thead>
-          <tr className="border-b text-left text-xs text-muted-foreground">
-            <th className="px-2 py-1.5 font-medium" />
-            {cols.map(([h]) => (
-              <th key={h} className="px-2 py-1.5 text-right font-medium">
-                {h}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={r.key} className="border-b last:border-0">
-              <td className="px-2 py-1.5 font-medium">{r.label}</td>
-              {cols.map(([h, v]) => (
-                <td key={h} className="px-2 py-1.5 text-right">
-                  {v(r.m)}
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
     </div>
   )
 }

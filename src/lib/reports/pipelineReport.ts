@@ -14,7 +14,7 @@ export interface ReportFile {
   createdAt: string
   stage: PipelineStage
   stageChangedAt: string
-  /** Made by a bulk import, so its "opened" day is the import's, not a real one. */
+  /** Brought in as an old loan (a bulk import, or entered already closed), so its "opened" day isn't a real one. */
   imported: boolean
   loId: string | null
   loName: string | null
@@ -202,7 +202,7 @@ export function reportSections(r: PipelineReport): ReportSection[] {
     {
       id: 'opened',
       title: 'Files opened',
-      note: 'Files made in these dates. Bulk imports are left out.',
+      note: 'Files made in these dates. Old loans entered already closed are left out.',
       columns: [col('Opened', 1.3, 'date'), col('Borrower', 2.4), col('Purpose', 1.6), col('Loan amount', 1.4, 'money'), col('Stage today', 1.9), col('Loan officer', 2)],
       rows: r.opened.map((f) => [dayOf(f.createdAt), f.borrower, purposeLabel(f.purpose), f.loanAmount, stageLabel(f.stage), f.loName]),
       fileIds: r.opened.map((f) => f.id),
