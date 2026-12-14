@@ -5,6 +5,7 @@ import type { LoanPurpose } from '@/lib/pipeline/stages'
 import { callSign } from './sign'
 import { db, keys, num, unwrap } from './client'
 import { reassignLoan, saveLoanDetails } from './loans'
+import { readAll } from './products'
 import type { MemberRef, MortgageType, Occupancy } from './types'
 
 // ---------------------------------------------------------------------------
@@ -193,9 +194,8 @@ export function useClosedLoans() {
   return useQuery({
     queryKey: keys.closedLoans,
     queryFn: async () => {
-      const rows = unwrap<ClosedRow[]>(
-        await db().from('loans').select(CLOSED_SELECT).eq('stage', 'closed').order('closing_date', { ascending: false, nullsFirst: false }),
-      )
+      // In pages: the database hands back a limited number of rows at a time.
+      const rows = await readAll<ClosedRow>((a, b) => db().from('loans').select(CLOSED_SELECT).eq('stage', 'closed').order('closing_date', { ascending: false, nullsFirst: false }).order('id').range(a, b))
       return rows.map(toClosed)
     },
   })

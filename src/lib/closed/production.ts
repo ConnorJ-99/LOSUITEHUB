@@ -59,6 +59,13 @@ export const productionYear = (loan: ProductionDates) => {
   return d ? Number(d.slice(0, 4)) : null
 }
 
+/** Closed in this year and month (1-12); null = any. Same date as productionDate. */
+export function inPeriod(loan: ProductionDates, year: number | null, month: number | null): boolean {
+  const d = productionDate(loan)
+  if (year === null && month === null) return true
+  return !!d && (year === null || Number(d.slice(0, 4)) === year) && (month === null || Number(d.slice(5, 7)) === month)
+}
+
 /** Years with closed loans, newest first. */
 export function productionYears(loans: ProductionDates[]): number[] {
   return [...new Set(loans.map(productionYear).filter((y): y is number => y !== null))].sort((a, b) => b - a)

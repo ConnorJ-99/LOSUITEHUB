@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { keyDates, upcomingHolidays } from './keyDates'
-import { NOT_RECORDED, production, productionDate, productionYears, type ProductionLoan } from './production'
+import { inPeriod, NOT_RECORDED, production, productionDate, productionYears, type ProductionLoan } from './production'
 
 const labels = { loanType: (v: string) => v.toUpperCase(), purpose: (v: string) => v }
 const loan = (over: Partial<ProductionLoan>): ProductionLoan => ({ closingDate: '2025-03-01', loanAmount: 300000, lender: 'Lender A', loName: 'Connor', loanType: 'fha', purpose: 'purchase', ...over })
@@ -103,5 +103,16 @@ describe('keyDates', () => {
     ])
     expect(upcomingHolidays('2027-01-01').find((h) => h.label === 'Thanksgiving')?.date).toBe('2027-11-25')
     expect(keyDates(facts, '2026-10-29', 40, { holidays: true }).filter((d) => d.kind === 'holiday').map((d) => d.label)).toEqual(['Thanksgiving'])
+  })
+})
+
+describe('closed loans by month and year', () => {
+  const loan = { fundingDate: '2026-11-02', closingDate: '2026-10-30' }
+  it('goes by the funding date, else the closing date', () => {
+    expect(inPeriod(loan, 2026, 11)).toBe(true)
+    expect(inPeriod(loan, 2026, 10)).toBe(false)
+    expect(inPeriod({ closingDate: '2026-10-30' }, null, 10)).toBe(true)
+    expect(inPeriod({ closingDate: null }, 2026, null)).toBe(false)
+    expect(inPeriod({ closingDate: null }, null, null)).toBe(true)
   })
 })

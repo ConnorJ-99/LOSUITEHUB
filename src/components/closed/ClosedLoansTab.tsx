@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
-import { useNavigate } from 'react-router'
-import { CalendarHeartIcon, DownloadIcon, LandmarkIcon, SlidersHorizontalIcon, TableIcon, TriangleAlertIcon } from 'lucide-react'
+import { Link, useNavigate } from 'react-router'
+import { CalendarHeartIcon, ChartColumnIcon, DownloadIcon, LandmarkIcon, SlidersHorizontalIcon, TableIcon, TriangleAlertIcon } from 'lucide-react'
 import { cn } from 'cn'
 import { Button } from '@/components/ui/button'
 import { Card, CurrencyInput, DateInput, EmptyState, NumberInput, PercentInput, SearchInput, Select, ToggleChip, ToggleChipGroup } from '@/components/shared'
@@ -11,9 +11,9 @@ import { downloadText } from '@/lib/download'
 import { formatCompactCurrency, formatCurrency, formatPercent } from '@/lib/format'
 import { CREDIT_BANDS, NO_FILTERS, activeCount, matchesFilters, rangeProblem, type ClosedFilters, type Range } from '@/lib/closed/filters'
 import { keyDates, type KeyDate } from '@/lib/closed/keyDates'
-import { NOT_RECORDED, production, productionYear, productionYears, type ProductionGroup } from '@/lib/closed/production'
+import { inPeriod, NOT_RECORDED, production, productionDate, productionYears, type ProductionGroup } from '@/lib/closed/production'
 import { toCsv } from '@/lib/import/csv'
-import { formatPhone, fullName } from '@/lib/pipeline/helpers'
+import { fullName } from '@/lib/pipeline/helpers'
 import { PURPOSES, purposeLabel } from '@/lib/pipeline/stages'
 
 const ALL = 'all'
@@ -22,11 +22,22 @@ const labels = { loanType: typeLabel, purpose: (v: string) => purposeLabel(v as 
 const borrowerName = (l: ClosedLoan) => (l.borrower ? fullName(l.borrower) : 'No borrower')
 const homeLine = (l: ClosedLoan) => (l.home ? [l.home.addressLine, l.home.city].filter(Boolean).join(', ') : null)
 
-/** Closed loans: production by year, lender, loan officer and loan type; the list by year; upcoming key dates. */
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+type Order = 'newest' | 'rate'
+
+/**
+ * Every closed loan as one list (Connor, 2026-12-14): dates, amount, program,
+ * lender, note rate and loan officer, by month, year and loan officer.
+ * "Highest rate first" is for finding refinances. The breakdowns and key
+ * dates are behind a button.
+ */
 export function ClosedLoansTab() {
   const closed = useClosedLoans()
   const navigate = useNavigate()
   const [year, setYear] = useState<number | null>(null)
+  const [month, setMonth] = useState<number | null>(null)
+  const [order, setOrder] = useState<Order>('newest')
+  const [showBreakdown, setShowBreakdown] = useState(false)
   const [search, setSearch] = useState('')
   const [lo, setLo] = useState(ALL)
   const [loanType, setLoanType] = useState(ALL)
@@ -43,7 +54,7 @@ export function ClosedLoansTab() {
   const shown = useMemo(() => {
     const q = search.trim().toLowerCase()
     return loans.filter((l) => {
-      if (year !== null && productionYear(l) !== year) return false
+      if (!inPeriod(l, year, month)) return false
       if (lo !== ALL && (l.lo?.name ?? NOT_RECORDED) !== lo) return false
       if (loanType !== ALL && (l.loanType ? typeLabel(l.loanType) : NOT_RECORDED) !== loanType) return false
       if (lender !== ALL && (l.lender ?? NOT_RECORDED) !== lender) return false
@@ -52,20 +63,17 @@ export function ClosedLoansTab() {
       const people = [l.borrower, ...l.coBorrowers].filter(Boolean)
       return [...people.flatMap((p) => [fullName(p!), p!.email ?? '', (p!.phone ?? '').replace(/\D/g, '')]), homeLine(l) ?? '', l.lender ?? '', l.program ?? ''].some((v) => v.toLowerCase().includes(q))
     })
-  }, [loans, year, lo, loanType, lender, search, filters])
+  }, [loans, year, month, lo, loanType, lender, search, filters])
 
   const stats = production(
     shown.map((l) => ({ fundingDate: l.fundingDate, closingDate: l.closingDate, stageChangedAt: l.stageChangedAt, loanAmount: l.loanAmount, lender: l.lender, loName: l.lo?.name ?? null, loanType: l.loanType, purpose: l.purpose })),
     labels,
   )
-  const byYear = useMemo(() => {
-    const groups = new Map<string, ClosedLoan[]>()
-    for (const l of shown) {
-      const key = String(productionYear(l) ?? 'No closing or funding date')
-      groups.set(key, [...(groups.get(key) ?? []), l])
-    }
-    return [...groups.entries()]
-  }, [shown])
+  const rows = useMemo(
+    () => [...shown].sort((a, b) => (order === 'rate' ? (b.rate ?? -1) - (a.rate ?? -1) : 0) || (productionDate(b) ?? '').localeCompare(productionDate(a) ?? '')),
+    [shown, order],
+  )
+  const noRate = shown.filter((l) => l.rate === null).length
   const upcoming = useMemo(
     () =>
       shown
@@ -83,10 +91,10 @@ export function ClosedLoansTab() {
 
   const exportCsv = () =>
     downloadText(
-      `closed-loans${year ? `-${year}` : ''}.csv`,
+      `closed-loans${year ? `-${year}` : ''}${month ? `-${String(month).padStart(2, '0')}` : ''}.csv`,
       toCsv([
         ['closing_date', 'funding_date', 'first_name', 'last_name', 'email', 'phone', 'co_borrowers', 'lo', 'lender', 'program', 'loan_type', 'loan_purpose', 'loan_amount', 'purchase_price', 'rate', 'credit_score', 'term_years', 'monthly_payment', 'property_address', 'property_city', 'property_state', 'property_zip', 'insurance_carrier', 'insurance_renewal_date', 'homestead_filed'],
-        ...shown.map((l) => [
+        ...rows.map((l) => [
           l.closingDate, l.fundingDate, l.borrower?.firstName, l.borrower?.lastName, l.borrower?.email, l.borrower?.phone, l.coBorrowers.map((c) => fullName(c)).join('; '),
           l.lo?.name, l.lender, l.program, l.loanType ? typeLabel(l.loanType) : '', purposeLabel(l.purpose), l.loanAmount, l.purchasePrice, l.rate, l.creditScore,
           l.termMonths ? l.termMonths / 12 : '', l.monthlyPayment, l.home?.addressLine, l.home?.city, l.home?.state, l.home?.zip,
@@ -107,124 +115,126 @@ export function ClosedLoansTab() {
   }
 
   return (
-    <div className="space-y-4">
-      <ToggleChipGroup>
-        <ToggleChip label={`All years ${loans.length}`} pressed={year === null} onChange={() => setYear(null)} />
-        {years.map((y) => (
-          <ToggleChip key={y} label={`${y} ${loans.filter((l) => productionYear(l) === y).length}`} pressed={year === y} onChange={(on) => setYear(on ? y : null)} />
-        ))}
-      </ToggleChipGroup>
-
-      <div className="grid gap-3 sm:grid-cols-3">
-        <Stat label="Loans closed" value={String(stats.count)} />
-        <Stat label="Volume" value={formatCurrency(stats.volume)} note={stats.missingAmount ? `${stats.missingAmount} without a loan amount` : undefined} />
-        <Stat label="Average loan" value={formatCurrency(stats.average)} />
-      </div>
-
-      <div className="grid gap-4 lg:grid-cols-3">
-        <Breakdown title="By lender" groups={stats.byLender} />
-        <Breakdown title="By loan officer" groups={stats.byLo} />
-        <Breakdown title="By loan type" groups={stats.byLoanType} />
-      </div>
-
-      {upcoming.length > 0 && (
-        <Card title="Coming up in the next 30 days" description="Key dates for these clients. Open a file to add the follow-up as a task.">
-          <ul className="divide-y text-sm">
-            {upcoming.map((d: KeyDate & { loan: ClosedLoan }) => (
-              <li key={`${d.loan.id}-${d.sourceKey}`}>
-                <button type="button" className="flex w-full items-center gap-3 py-2 text-left hover:bg-muted/40" onClick={() => navigate(`/loans/${d.loan.id}`)}>
-                  <CalendarHeartIcon className="size-4 shrink-0 text-primary" />
-                  <span className="w-24 shrink-0 tabular-nums text-muted-foreground">{formatIsoDate(d.date)}</span>
-                  <span className="font-medium">{borrowerName(d.loan)}</span>
-                  <span className="text-muted-foreground">{d.label}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </Card>
-      )}
-
-      <div className="flex flex-wrap items-end gap-3">
+    <div className="space-y-3">
+      <div className="dense flex flex-wrap items-end gap-2">
         <SearchInput value={search} onChange={setSearch} placeholder="Name, phone, email, address, lender or program" className="w-full sm:w-72" />
+        <div className="w-28"><Select label="Year" value={year === null ? ALL : String(year)} onChange={(v) => setYear(v === ALL ? null : Number(v))} options={[{ value: ALL, label: 'All' }, ...years.map((y) => ({ value: String(y), label: String(y) }))]} /></div>
+        <div className="w-32"><Select label="Month" value={month === null ? ALL : String(month)} onChange={(v) => setMonth(v === ALL ? null : Number(v))} options={[{ value: ALL, label: 'All' }, ...MONTHS.map((label, m) => ({ value: String(m + 1), label }))]} /></div>
         <div className="w-44"><Select label="Loan officer" value={lo} onChange={setLo} options={options(loans.map((l) => l.lo?.name ?? null))} /></div>
-        <div className="w-40"><Select label="Loan type" value={loanType} onChange={setLoanType} options={options(loans.map((l) => (l.loanType ? typeLabel(l.loanType) : null)))} /></div>
-        <div className="w-48"><Select label="Lender" value={lender} onChange={setLender} options={options(loans.map((l) => l.lender))} /></div>
+        <div className="w-36"><Select label="Loan type" value={loanType} onChange={setLoanType} options={options(loans.map((l) => (l.loanType ? typeLabel(l.loanType) : null)))} /></div>
+        <div className="w-44"><Select label="Lender" value={lender} onChange={setLender} options={options(loans.map((l) => l.lender))} /></div>
+        <div className="w-44"><Select label="Order" value={order} onChange={(v) => setOrder(v as Order)} options={[{ value: 'newest', label: 'Newest first' }, { value: 'rate', label: 'Highest rate first' }]} /></div>
         <Button variant={moreCount ? 'default' : 'outline'} onClick={() => setShowMore((v) => !v)} aria-expanded={showMore}>
           <SlidersHorizontalIcon />
           More filters{moreCount ? ` (${moreCount})` : ''}
         </Button>
+        <Button variant="outline" onClick={() => setShowBreakdown((v) => !v)} aria-expanded={showBreakdown}>
+          <ChartColumnIcon />
+          Breakdown
+        </Button>
         <Button variant="outline" className="ml-auto" onClick={() => navigate('/reports?tab=register')} title="Production, revenue and comp by funding date">
           <TableIcon />
-          Closed loan register
+          Register
         </Button>
         <Button variant="outline" onClick={exportCsv} disabled={shown.length === 0}>
           <DownloadIcon />
-          Export CSV
+          CSV
         </Button>
       </div>
 
       {showMore && <MoreFilters value={filters} onChange={setFilters} />}
-      {(moreCount > 0 || search.trim() || lo !== ALL || loanType !== ALL || lender !== ALL) && (
-        <p className="text-sm text-muted-foreground">
-          {shown.length} of {year === null ? loans.length : loans.filter((l) => productionYear(l) === year).length} closed loans match.
-          {moreCount > 0 && (
-            <button type="button" className="ml-2 text-primary hover:underline" onClick={() => setFilters(NO_FILTERS)}>
-              Clear more filters
-            </button>
-          )}
-        </p>
+
+      <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
+        <span>
+          <strong className="text-foreground tabular-nums">{stats.count}</strong> {stats.count === loans.length ? 'closed loans' : `of ${loans.length} closed loans`}
+        </span>
+        <span>
+          <strong className="text-foreground tabular-nums">{formatCurrency(stats.volume)}</strong> volume
+        </span>
+        <span>
+          <strong className="text-foreground tabular-nums">{formatCurrency(stats.average)}</strong> average
+        </span>
+        {stats.missingAmount > 0 && <span className="text-amber-700">{stats.missingAmount} with no loan amount</span>}
+        {noRate > 0 && <span className="text-amber-700">{noRate} with no note rate</span>}
+        <span>Year and month go by the funding date, else the closing date.</span>
+        {moreCount > 0 && (
+          <button type="button" className="text-primary hover:underline" onClick={() => setFilters(NO_FILTERS)}>
+            Clear more filters
+          </button>
+        )}
+      </p>
+
+      {showBreakdown && (
+        <div className="grid gap-3 lg:grid-cols-2 xl:grid-cols-4">
+          <Breakdown title="By lender" groups={stats.byLender} />
+          <Breakdown title="By loan officer" groups={stats.byLo} />
+          <Breakdown title="By loan type" groups={stats.byLoanType} />
+          <Card title="Next 30 days" description="Key dates for these clients.">
+            {upcoming.length === 0 && <p className="text-sm text-muted-foreground">Nothing coming up.</p>}
+            <ul className="max-h-56 divide-y overflow-y-auto text-sm">
+              {upcoming.map((d: KeyDate & { loan: ClosedLoan }) => (
+                <li key={`${d.loan.id}-${d.sourceKey}`}>
+                  <button type="button" className="flex w-full items-center gap-2 py-1.5 text-left hover:bg-muted/40" onClick={() => navigate(`/loans/${d.loan.id}`)}>
+                    <CalendarHeartIcon className="size-4 shrink-0 text-primary" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-medium">{borrowerName(d.loan)}</span>
+                      <span className="block truncate text-xs text-muted-foreground">
+                        {formatIsoDate(d.date)} · {d.label}
+                      </span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </Card>
+        </div>
       )}
 
-      {shown.length === 0 && <Card><EmptyState title="No closed loans match" description="Try a different search or filter." /></Card>}
-      {byYear.map(([label, group]) => (
-        <Card
-          key={label}
-          title={label}
-          description={`${group.length} loan${group.length === 1 ? '' : 's'} · ${formatCompactCurrency(group.reduce((s, l) => s + (l.loanAmount ?? 0), 0))}`}
-          contentClassName="px-0"
-        >
+      {shown.length === 0 ? (
+        <Card><EmptyState title="No closed loans match" description="Try a different search or filter." /></Card>
+      ) : (
+        <Card contentClassName="px-0">
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
-              <thead className="border-b text-[11px] tracking-wide text-muted-foreground uppercase">
-                <tr>
-                  <th className="px-4 py-2 text-left font-medium">Closed</th>
-                  <th className="px-4 py-2 text-left font-medium">Client</th>
-                  <th className="hidden px-4 py-2 text-left font-medium md:table-cell">Property</th>
-                  <th className="hidden px-4 py-2 text-left font-medium md:table-cell">Lender</th>
-                  <th className="hidden px-4 py-2 text-left font-medium md:table-cell">Type</th>
-                  <th className="px-4 py-2 text-right font-medium">Amount</th>
-                  <th className="hidden px-4 py-2 text-right font-medium md:table-cell">Rate</th>
-                  <th className="hidden px-4 py-2 text-right font-medium md:table-cell">Credit</th>
-                  <th className="hidden px-4 py-2 text-left font-medium lg:table-cell">Loan officer</th>
+              <thead className="border-b text-xs text-muted-foreground">
+                <tr className="[&>th]:px-3 [&>th]:py-1.5 [&>th]:text-left [&>th]:font-medium [&>th]:whitespace-nowrap">
+                  <th>Closing</th>
+                  <th className="hidden sm:table-cell">Funding</th>
+                  <th>Client</th>
+                  <th className="text-right!">Note rate</th>
+                  <th className="text-right!">Amount</th>
+                  <th className="hidden md:table-cell">Program</th>
+                  <th className="hidden md:table-cell">Lender</th>
+                  <th className="hidden lg:table-cell">Loan officer</th>
                 </tr>
               </thead>
               <tbody className="divide-y">
-                {group.map((l) => (
-                  <tr key={l.id} className="cursor-pointer hover:bg-muted/40" onClick={() => navigate(`/loans/${l.id}`)}>
-                    <td className="px-4 py-2 whitespace-nowrap tabular-nums">
-                      {l.closingDate ? formatIsoDate(l.closingDate) : '—'}
-                      {l.fundingDate && l.fundingDate !== l.closingDate && <p className="text-xs text-muted-foreground">Funded {formatIsoDate(l.fundingDate)}</p>}
+                {rows.map((l) => (
+                  <tr key={l.id} className="cursor-pointer hover:bg-muted/40 [&>td]:px-3 [&>td]:py-1.5" onClick={() => navigate(`/loans/${l.id}`)}>
+                    <td className="whitespace-nowrap tabular-nums">{l.closingDate ? formatIsoDate(l.closingDate) : '—'}</td>
+                    <td className="hidden whitespace-nowrap tabular-nums sm:table-cell">{l.fundingDate ? formatIsoDate(l.fundingDate) : '—'}</td>
+                    <td>
+                      <Link to={`/loans/${l.id}`} className="font-medium hover:underline">
+                        {borrowerName(l)}
+                        {l.coBorrowers.length > 0 && <span className="font-normal text-muted-foreground"> & {l.coBorrowers.map((c) => c.firstName).join(', ')}</span>}
+                      </Link>
+                      <p className="text-xs text-muted-foreground lg:whitespace-nowrap">{homeLine(l) ?? 'No property'}</p>
                     </td>
-                    <td className="px-4 py-2">
-                      <p className="font-medium">{borrowerName(l)}{l.coBorrowers.length > 0 && <span className="font-normal text-muted-foreground"> & {l.coBorrowers.map((c) => c.firstName).join(', ')}</span>}</p>
-                      <p className={cn('text-xs', l.borrower?.email ? 'text-muted-foreground' : 'text-amber-700')}>
-                        {[formatPhone(l.borrower?.phone), l.borrower?.email ?? 'No email'].filter(Boolean).join(' · ')}
-                      </p>
+                    <td className="text-right text-base font-semibold whitespace-nowrap tabular-nums">{l.rate === null ? <span className="text-xs font-normal text-amber-700">No rate</span> : formatPercent(l.rate, 3)}</td>
+                    <td className="text-right tabular-nums">{formatCurrency(l.loanAmount)}</td>
+                    <td className="hidden md:table-cell">
+                      {l.program ?? '—'}
+                      <p className="text-xs text-muted-foreground">{[l.loanType ? typeLabel(l.loanType) : null, purposeLabel(l.purpose), l.termMonths ? `${l.termMonths / 12} yr` : null].filter(Boolean).join(' · ')}</p>
                     </td>
-                    <td className="hidden px-4 py-2 md:table-cell">{homeLine(l) ?? '—'}</td>
-                    <td className="hidden px-4 py-2 md:table-cell">{l.lender ?? '—'}</td>
-                    <td className="hidden px-4 py-2 md:table-cell">{[l.loanType ? typeLabel(l.loanType) : null, purposeLabel(l.purpose)].filter(Boolean).join(' · ')}</td>
-                    <td className="px-4 py-2 text-right tabular-nums">{formatCurrency(l.loanAmount)}</td>
-                    <td className="hidden px-4 py-2 text-right tabular-nums md:table-cell">{l.rate === null ? '—' : formatPercent(l.rate)}</td>
-                    <td className="hidden px-4 py-2 text-right tabular-nums md:table-cell">{l.creditScore ?? '—'}</td>
-                    <td className="hidden px-4 py-2 lg:table-cell">{l.lo?.name ?? 'Unassigned'}</td>
+                    <td className="hidden md:table-cell">{l.lender ?? '—'}</td>
+                    <td className="hidden whitespace-nowrap lg:table-cell">{l.lo?.name ?? 'Unassigned'}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
         </Card>
-      ))}
+      )}
     </div>
   )
 }
@@ -284,16 +294,6 @@ function MoreFilters({ value: f, onChange }: { value: ClosedFilters; onChange: (
         </div>
       </div>
     </Card>
-  )
-}
-
-function Stat({ label, value, note }: { label: string; value: string; note?: string }) {
-  return (
-    <div className="rounded-xl border bg-card px-4 py-3 shadow-soft">
-      <p className="text-xs text-muted-foreground">{label}</p>
-      <p className="mt-0.5 text-2xl font-bold tracking-tight tabular-nums">{value}</p>
-      {note && <p className="text-xs text-amber-700">{note}</p>}
-    </div>
   )
 }
 

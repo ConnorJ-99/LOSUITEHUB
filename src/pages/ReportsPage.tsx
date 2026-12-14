@@ -3,21 +3,22 @@ import { cn } from 'cn'
 import { useAuth } from '@/lib/auth/context'
 import { BusinessMetricsPage } from '@/pages/BusinessMetricsPage'
 import { ClosedRegisterPage } from '@/pages/ClosedRegisterPage'
+import { PipelineReportPage } from '@/pages/PipelineReportPage'
 
 /**
- * Reports (Connor, 2026-12-13): production (owners and admins) and the closed
- * loan register, which have their own data rules. The Pipeline and Audit
- * reports join them in later steps.
+ * Reports (Connor, 2026-12-13): the pipeline report, production (owners and
+ * admins) and the closed loan register. They show what the login can see. The
+ * Audit report joins them in a later step.
  */
 export function ReportsPage() {
   const { state } = useAuth()
   const [params] = useSearchParams()
   const manager = state.status === 'signedIn' && (state.user.role === 'owner' || state.user.role === 'admin')
-  const tabs = [...(manager ? [{ id: 'production', label: 'Production' }] : []), { id: 'register', label: 'Closed loan register' }]
+  const tabs = [{ id: 'pipeline', label: 'Pipeline' }, ...(manager ? [{ id: 'production', label: 'Production' }] : []), { id: 'register', label: 'Closed loan register' }]
   const tab = tabs.find((t) => t.id === params.get('tab'))?.id ?? tabs[0].id
   return (
     <>
-      <nav aria-label="Reports" className="mb-4 flex gap-1 border-b">
+      <nav aria-label="Reports" className="mb-3 flex gap-1 border-b">
         {tabs.map((t) => (
           <Link
             key={t.id}
@@ -30,7 +31,7 @@ export function ReportsPage() {
           </Link>
         ))}
       </nav>
-      {tab === 'production' ? <BusinessMetricsPage /> : <ClosedRegisterPage />}
+      {tab === 'pipeline' ? <PipelineReportPage /> : tab === 'production' ? <BusinessMetricsPage /> : <ClosedRegisterPage />}
     </>
   )
 }

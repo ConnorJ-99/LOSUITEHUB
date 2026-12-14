@@ -18,6 +18,7 @@ import { OpenHouseFlyerPdf } from './OpenHouseFlyerPdf'
 import { PreapprovalLetterPdf } from './PreapprovalLetterPdf'
 import { PrequalResultsPdf } from './PrequalResultsPdf'
 import { ReadinessRoadmapPdf } from './ReadinessRoadmapPdf'
+import { ReportPdf, type ReportView } from './ReportPdf'
 import type { RoadmapView } from '@/lib/documents/readinessRoadmap'
 import type { LetterView } from '@/lib/documents/preapproval'
 import type { PrequalResultsView } from '@/lib/documents/prequalResults'
@@ -48,6 +49,9 @@ export async function readinessRoadmapPdf(roadmap: RoadmapView, brand: DocBrand)
   const pages = await pdfPageCount(await file.arrayBuffer())
   return pages <= 8 ? { ok: true, file, scale: 1 } : { ok: false, pages }
 }
+
+/** An internal report (Connor, 2026-12-14): as many pages as its tables need. */
+export const reportPdf = (report: ReportView) => pdf(<ReportPdf report={report} />).toBlob()
 
 /** The Borrower Summary (Connor, 2026-11-24) flows like his sample, usually 1–2 pages; more than 4 is refused. */
 export async function borrowerSummaryPdf(summary: SummaryView, brand: DocBrand): Promise<FitResult<Blob>> {
