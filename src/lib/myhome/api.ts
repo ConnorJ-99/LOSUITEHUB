@@ -1,13 +1,13 @@
 // MyHome (/myhome) talks only to the `myhome` Edge Function, signed in on its
-// own Supabase client (createMyHomeClient), never the staff one. The MyHome
-// code reaches the borrower only through Connor's GHL email.
-import type { EmailOtpType, SupabaseClient } from '@supabase/supabase-js'
+// own Supabase client (createMyHomeClient), never the staff one.
+import type { SupabaseClient } from '@supabase/supabase-js'
 import { putSignedUpload, type PortalCall, type UploadReply } from '@/lib/api/documentUpload'
 import { callSign, type SignReply } from '@/lib/api/sign'
 import { createMyHomeClient, supabase } from '@/lib/supabase'
 import type { PortalView } from '../../../supabase/functions/document-upload/portal'
 import type { UploadItem, UploadLo } from '../../../supabase/functions/document-upload/rules'
 import type { MyHomeSignItem } from '../../../supabase/functions/sign/rules'
+import type { MyHomeCore } from '../../../supabase/functions/myhome/access'
 import type { AskKind, AssetInput, GoalUpdateKind, MyHomeAssets, MyHomeBudget, MyHomeBudgetItem, MyHomeClosed, MyHomeMe, MyHomeNurture, StartGoal } from '../../../supabase/functions/myhome/rules'
 
 let client: SupabaseClient | null | undefined
@@ -36,7 +36,7 @@ export function setMyHomePreview(loanId: string | null) {
 
 async function call<T>(body: Record<string, unknown>): Promise<MyHomeReply<T>> {
   const c = previewLoan ? supabase : myHomeClient()
-  if (previewLoan && c) body = { action: 'preview', loanId: previewLoan, inner: body.action, documentId: body.documentId }
+  if (previewLoan && c) body = { action: 'preview', loanId: previewLoan, inner: body.action, documentId: body.documentId, download: body.download }
   if (!c) return { status: 0, body: { error: 'MyHome is not set up yet.' } as T & { error: string } }
   const { data, error } = await c.functions.invoke('myhome', { body })
   if (!error) return { status: 200, body: (data ?? {}) as MyHomeReply<T>['body'] }
@@ -46,34 +46,28 @@ async function call<T>(body: Record<string, unknown>): Promise<MyHomeReply<T>> {
 }
 
 /**
- * Signs in with the email + MyHome code, or the personal link's token + email.
- * The function checks them and hands back a one-time key, traded here for a
- * session that MyHome keeps on this device. Returns the problem, or null.
+ * Signs in with the email and passcode (plus the personal link's token when
+ * they came from it). The function checks them and makes the session, which
+ * MyHome keeps on this device. `mustChange` = a temporary passcode: they set
+ * their own before anything else opens.
  */
-export async function signIn(v: { email: string; code?: string; invite?: string }): Promise<string | null> {
+export async function signIn(v: { email: string; passcode: string; invite?: string }): Promise<{ problem: string } | { mustChange: boolean }> {
   const c = myHomeClient()
-  if (!c) return 'MyHome is not set up yet.'
-  const r = await call<{ tokenHash?: string; type?: string }>({ action: 'sign_in', ...v })
-  if (r.status !== 200 || !r.body.tokenHash) return r.body.error ?? 'Could not sign you in. Try again.'
-  const { error } = await c.auth.verifyOtp({ token_hash: r.body.tokenHash, type: (r.body.type ?? 'magiclink') as EmailOtpType })
-  return error ? 'Could not sign you in. Try again.' : null
+  if (!c) return { problem: 'MyHome is not set up yet.' }
+  const r = await call<{ accessToken?: string; refreshToken?: string; mustChange?: boolean }>({ action: 'sign_in', ...v })
+  if (r.status !== 200 || !r.body.accessToken || !r.body.refreshToken) return { problem: r.body.error ?? 'Could not sign you in. Try again.' }
+  const { error } = await c.auth.setSession({ access_token: r.body.accessToken, refresh_token: r.body.refreshToken })
+  return error ? { problem: 'Could not sign you in. Try again.' } : { mustChange: r.body.mustChange === true }
 }
 
-/**
- * Email + password: for an account the borrower made themselves on /apply
- * (Connor, 2026-12-10). Signs in straight on the MyHome client. Returns the
- * problem, or null. The function still refuses a team login.
- */
-export async function signInWithPassword(email: string, password: string): Promise<string | null> {
-  const c = myHomeClient()
-  if (!c) return 'MyHome is not set up yet.'
-  const { error } = await c.auth.signInWithPassword({ email: email.trim().toLowerCase(), password })
-  if (!error) return null
-  return /invalid|credentials/i.test(error.message) ? "That email and password don't match. If your loan officer gave you a MyHome code, sign in with the code instead." : 'Could not sign you in. Try again.'
-}
+/** Their own passcode, at the first sign-in. */
+export const setPasscode = (passcode: string, again: string) => call<{ ok?: boolean }>({ action: 'set_passcode', passcode, again })
 
-/** The signed-in borrower and their files. `fresh` = right after signing in (records the sign-in). */
-export const fetchMe = (fresh = false) => call<Partial<MyHomeMe>>({ action: 'me', fresh })
+/** A one-minute link to a letter or estimate shared with them. */
+export const documentUrl = (documentId: string, download: boolean) => call<{ url?: string }>({ action: 'pdf', documentId, download })
+
+/** What the signed-in borrower sees: the modules that are on, their homes, letters and estimates, and their files when a module shows them. */
+export const fetchMe = () => call<Partial<MyHomeMe & MyHomeCore>>({ action: 'me' })
 
 /** An open file (Stage 2): the borrower portal's sections, its checklist and that file's loan officer. */
 export interface MyHomeFileView {

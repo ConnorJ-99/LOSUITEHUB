@@ -20,6 +20,7 @@ import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2.1
 import * as pdfLib from 'npm:pdf-lib@1.17.1'
 import { CLOSED_TEXT, CONSENT_VERSION, MAX_PAGES, SESSION_HOURS, VIA_TEXT, WRONG_EMAIL_LIMIT, centralDate, centralTime, emailOk, isMyHomeSigner, linkState, normEmail, pdfProblem, pngOf, signersProblem, type SignBox, type SignerInput, type SignStatus, type SignVia, type SignView } from './rules.ts'
 import { sealPdf } from './seal.ts'
+import { sessionIdOf } from '../myhome/access.ts'
 import { viewFor } from '../myhome/rules.ts'
 
 const CORS = {
@@ -306,7 +307,10 @@ async function loadMyHomeSigner(db: SupabaseClient, request: Request, signerId: 
   if (account.error) throw new Error(account.error.message)
   const a = account.data as { organization_id: string; contact_id: string; status: string } | null
   if (!a || a.status === 'off') return reply(401, { error: 'Please sign in to MyHome again.', state: 'signed_out' })
-  if (!UUID.test(signerId)) return gone()
+  // A MyHome sign-in that is still live, with Signing switched on for them (Settings → MyHome).
+  const ok = await db.rpc('myhome_session_ok', { p_user: u.id, p_session: sessionIdOf(jwt), p_module: 'signing' })
+  if (ok.error) throw new Error(ok.error.message)
+  if (ok.data !== true || !UUID.test(signerId)) return gone()
   const found = await db.from('sign_signers').select(SIGNER).eq('id', signerId).eq('contact_id', a.contact_id).eq('organization_id', a.organization_id).maybeSingle()
   if (found.error) throw new Error(found.error.message)
   const s = found.data as unknown as SignerRow | null

@@ -15,13 +15,12 @@ import { amortization, loggedExtras, mortgageToday } from '@/lib/calc/amortizati
 import { cashOutRoom, homeValue } from '@/lib/calc/homeValue'
 import { todayIso } from '@/lib/dates'
 import { formatCurrency } from '@/lib/format'
+import { writeResume } from '@/lib/applicationResume'
 import { askLo, startNew } from '@/lib/myhome/api'
 import type { AskKind, MyHomeClosed, StartGoal } from '../../supabase/functions/myhome/rules'
 
 const card = 'rounded-xl border bg-white p-5 shadow-soft'
 const shortDate = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
-/** Where /apply keeps the resume code on this device (ApplicationWizard's RESUME_KEY). */
-const RESUME_KEY = 'mps-application-resume'
 
 /** The value MyHome shows and the balance today (counting logged extra payments), as the home value card does. */
 function valueAndBalance(view: MyHomeClosed): { value: number | null; balance: number | null } {
@@ -121,9 +120,7 @@ function StartSomethingNew({ loanId, onGone }: { loanId: string; onGone: () => v
     const r = await startNew(loanId, goal)
     if (r.status === 200 && r.body.resume) {
       // /apply picks up the started application from this device.
-      try {
-        localStorage.setItem(RESUME_KEY, r.body.resume)
-      } catch {
+      if (!writeResume(r.body.resume)) {
         setBusy(null)
         return setError('Your browser blocked saving your place. Turn off private browsing and try again.')
       }

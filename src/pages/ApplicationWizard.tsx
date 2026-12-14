@@ -8,6 +8,7 @@
 import { useEffect, useState } from 'react'
 import { CheckCircle2Icon, ChevronLeftIcon, Loader2Icon, PlusIcon, Trash2Icon } from 'lucide-react'
 import { db } from '@/lib/api/client'
+import { readResume, writeResume } from '@/lib/applicationResume'
 import { myHomeClient } from '@/lib/myhome/api'
 import {
   CREDIT_AUTH_TEXT,
@@ -42,9 +43,8 @@ import {
   type StepId,
 } from '../../supabase/functions/apply/form'
 
-export type WizardMode = { kind: 'standalone'; lo: string | null } | { kind: 'portal'; token: string; session: string } | { kind: 'account' }
+export type WizardMode = { kind: 'standalone'; lo: string | null; members?: boolean } | { kind: 'portal'; token: string; session: string } | { kind: 'account' }
 
-const RESUME_KEY = 'mps-application-resume'
 const card = 'rounded-xl border bg-white p-4 shadow-soft'
 const field = 'mt-1 h-11 w-full rounded-lg border border-input bg-white px-3 text-base outline-none focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-primary/20'
 const todayLocal = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago' }).format(new Date())
@@ -70,22 +70,6 @@ async function callApply(body: Record<string, unknown>, account = false): Promis
   return { status: 0, body: { error: 'Could not connect. Check your connection and try again.' } }
 }
 
-const readResume = () => {
-  try {
-    return localStorage.getItem(RESUME_KEY)
-  } catch {
-    return null
-  }
-}
-const writeResume = (v: string | null) => {
-  try {
-    if (v) localStorage.setItem(RESUME_KEY, v)
-    else localStorage.removeItem(RESUME_KEY)
-  } catch {
-    // Private window: they can still finish now, just not resume later.
-  }
-}
-
 export function ApplicationWizard({ mode, onExpired }: { mode: WizardMode; onExpired?: () => void }) {
   const [answers, setAnswers] = useState<ApplicationAnswers | null>(null)
   const [step, setStep] = useState<StepId>(STEPS[0].id)
@@ -109,6 +93,8 @@ export function ApplicationWizard({ mode, onExpired }: { mode: WizardMode; onExp
         if (mode.kind === 'standalone') {
           writeResume(null)
           setResume(null)
+          // From MyHome: a code that no longer works goes back there, never to a new public application.
+          if (mode.members) return onExpired?.()
           return setStatus('intro')
         }
         setMessage(r.body.error ?? 'The application could not open.')
@@ -156,7 +142,7 @@ export function ApplicationWizard({ mode, onExpired }: { mode: WizardMode; onExp
         <CheckCircle2Icon className="mx-auto size-10 text-nurture" />
         <h1 className="mt-2 text-xl font-bold tracking-tight">Application received</h1>
         <p className="mt-1 text-sm text-muted-foreground">Thank you! Your loan officer is reviewing it and will reach out with next steps, including any documents needed.</p>
-        {mode.kind === 'account' && (
+        {(mode.kind === 'account' || (mode.kind === 'standalone' && mode.members)) && (
           <a href="/myhome" className="mt-4 inline-flex h-11 items-center justify-center rounded-lg bg-primary px-5 text-sm font-semibold text-white">
             Go to MyHome
           </a>

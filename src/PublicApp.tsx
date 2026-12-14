@@ -24,7 +24,8 @@ const router = createBrowserRouter([
   { path: '/u/:token', element: FEATURES.uploadLinks ? <PublicUploadPage /> : <PageOff /> },
   // Loaded on its own: the PDF reader is large.
   FEATURES.signing ? { path: '/sign/:token', lazy: async () => ({ Component: (await import('@/pages/PublicSignPage')).PublicSignPage }), hydrateFallbackElement: <></> } : { path: '/sign/:token', element: <PageOff /> },
-  { path: '/apply', element: FEATURES.borrowerApplication ? <PublicApplyPage /> : <PageOff /> },
+  // With the public page off, only a signed-in MyHome borrower with "New applications" on gets in (the server checks).
+  { path: '/apply', element: FEATURES.borrowerApplication ? <PublicApplyPage /> : FEATURES.myHome ? <PublicApplyPage members /> : <PageOff /> },
   { path: '/myhome', element: FEATURES.myHome ? <MyHomePage /> : <PageOff /> },
 ])
 

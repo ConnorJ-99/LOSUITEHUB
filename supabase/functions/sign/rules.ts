@@ -124,7 +124,7 @@ export type SignVia = 'link' | 'myhome'
 /** The certificate's words for it. */
 export const VIA_TEXT: Record<SignVia, string> = {
   link: 'Opened through their private link after confirming this email address',
-  myhome: 'Signed in to their MyHome account (email and MyHome code), then confirmed this email address again',
+  myhome: 'Signed in to their MyHome account (email and passcode), then confirmed this email address again',
 }
 
 const words = (name: string) => name.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').split(/[^\p{L}\p{N}]+/u).filter(Boolean)

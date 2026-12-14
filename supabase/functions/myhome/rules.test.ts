@@ -1,16 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { INVITE_TOKEN, areaForCounty, assetProblem, cleanCode, countyName, emailLooksValid, fileLabel, isLocked, loanLine, orderFiles, pickAccount, sameCode, viewFor, zillowUrl, type MyHomeFile } from './rules'
+import { INVITE_TOKEN, areaForCounty, assetProblem, countyName, emailLooksValid, fileLabel, loanLine, orderFiles, pickAccount, trimClosed, viewFor, zillowUrl, type MyHomeClosed, type MyHomeFile } from './rules'
 
-describe('emails and codes', () => {
-  it('compares codes exactly', () => {
-    expect(sameCode('482913', '482913')).toBe(true)
-    expect(sameCode('482913', '482914')).toBe(false)
-    expect(sameCode('48291', '482913')).toBe(false)
-  })
-  it('locks after 5 wrong tries in an hour', () => {
-    expect(isLocked(4)).toBe(false)
-    expect(isLocked(5)).toBe(true)
-  })
+describe('emails and links', () => {
   it('the link token is 64 lowercase hex characters', () => {
     expect(INVITE_TOKEN.test('a'.repeat(64))).toBe(true)
     expect(INVITE_TOKEN.test('A'.repeat(64))).toBe(false)
@@ -20,12 +11,6 @@ describe('emails and codes', () => {
     expect(emailLooksValid('maya@test.com')).toBe(true)
     expect(emailLooksValid('maya @test.com')).toBe(false)
     expect(emailLooksValid('maya@test')).toBe(false)
-  })
-  it('cleans the typed code', () => {
-    expect(cleanCode('482 913')).toBe('482913')
-    expect(cleanCode('482-913')).toBe('482913')
-    expect(cleanCode('48291')).toBeNull()
-    expect(cleanCode('48291a')).toBeNull()
   })
 })
 
@@ -38,7 +23,7 @@ describe('pickAccount', () => {
     expect(pickAccount([{ ...maya, status: 'invited' }], 'maya.test@example.com')).toEqual({ accountId: 'a1' })
     expect(pickAccount([{ ...maya, status: 'off' }], 'maya.test@example.com')).toEqual({ problem: 'none' })
   })
-  it('two people with one email: no code', () => {
+  it('two people with one email: nobody signs in', () => {
     expect(pickAccount([maya, { ...maya, accountId: 'a2' }], 'maya.test@example.com')).toEqual({ problem: 'shared' })
   })
   it('a different email: none', () => {
@@ -122,4 +107,30 @@ describe('assetProblem (My assets)', () => {
     expect(assetProblem({ ...ok, balanceOn: '2026-11-25' }, '2026-11-24')).toMatch(/earlier date/)
   })
   it('needs a known kind', () => expect(assetProblem({ ...ok, category: 'crypto' as never }, '2026-11-24')).toMatch(/kind/))
+})
+
+describe('trimClosed', () => {
+  const full: MyHomeClosed = {
+    home: null, closedOn: '2026-01-05', loanLine: 'FHA 30-year', monthlyPayment: 2100, annualTaxes: 6000, annualInsurance: 2400, insuranceRenewsOn: '2027-01-05', homesteadFiled: true,
+    value: { amount: 400000, on: null }, index: null, balance: { loanAmount: 300000, ratePct: 6, termMonths: 360, firstPaymentDate: null, closingDate: null },
+    links: [{ label: 'Zillow', url: 'https://x' }], extraPaid: [{ id: 'p', paidOn: '2026-03-01', amount: 100 }], documents: [{ id: 'd', name: 'Deed.pdf', publishedAt: '2026-01-06' }],
+    asked: { value_check: 'a', refi_check: 'b', equity_check: 'c' }, options: { refiCard: true, equityCard: true, startNew: true, refiMonthly: 180 },
+    lo: { name: 'LO', nmls: null, phone: null, email: null, photoUrl: null },
+  }
+  it('with only closing documents on, no figure, ask or option leaves', () => {
+    const t = trimClosed(full, ['closing_documents'])
+    expect(t.documents).toHaveLength(1)
+    expect([t.monthlyPayment, t.annualTaxes, t.value, t.balance, t.homesteadFiled]).toEqual([null, null, null, null, null])
+    expect([t.links, t.extraPaid, t.asked]).toEqual([[], [], {}])
+    expect(t.options).toEqual({ refiCard: false, equityCard: false, startNew: false, refiMonthly: null })
+  })
+  it('with everything on, nothing changes', () => {
+    expect(trimClosed(full, ['closing_documents', 'home_value', 'options', 'applications'])).toEqual(full)
+  })
+  it('home value alone hides the papers and the options', () => {
+    const t = trimClosed(full, ['home_value'])
+    expect(t.monthlyPayment).toBe(2100)
+    expect(t.documents).toEqual([])
+    expect(t.asked).toEqual({ value_check: 'a' })
+  })
 })

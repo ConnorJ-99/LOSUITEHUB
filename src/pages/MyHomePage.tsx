@@ -1,33 +1,34 @@
 // /myhome: MyHome with MPS, the borrower's lifelong account (Stage 1,
 // docs/plans/myhome.md). Loaded by PublicApp, so a borrower's phone never
-// loads the staff app. No password: the borrower signs in with their email and
-// permanent 6-digit MyHome code; their personal link (?invite=…, never expires)
-// opens "Create your account" and still asks for both (Connor, 2026-11-20).
-// The code and link reach them only in Connor's GHL email.
-// It runs on MyHome's own Supabase client and stays signed in on this device.
-// Signed in, it shows every file the person is on as chips (open, getting
-// ready, closed) with their loan officer. An open file (Stage 2) shows what
-// the borrower portal shows: where the loan stands, their documents with
-// uploads, published letters and estimates, and Request numbers. A closed file
-// (closed view Step A) shows the home and loan: Connor's value or a way to ask
-// for one, Zillow and the county appraisal district, payment and key dates, and
-// the documents he published. Step C adds Options for my home (equity, the
-// refinance savings line, refi / equity asks, Start something new).
+// loads the staff app. They sign in with their email and passcode
+// (MyHomeSignIn.tsx), on MyHome's own Supabase client, and stay signed in on
+// this device.
+// MyHome v2 (Connor, 2026-12-14): borrowers see Properties, Pre-approval
+// letters and Loan estimates (MyHomeShared.tsx). Every other part below is a
+// module that is off until it's switched on in Settings → MyHome or for one
+// borrower on their file. The server sends nothing for a module that is off;
+// the page only leaves out its card. The parts: an open file (where the loan
+// stands, uploads, signing, Request numbers), a Nurture file (goals and plan),
+// a closed file (value, payment, documents, options), assets, budget and
+// applications.
 import { useEffect, useState } from 'react'
-import { useSearchParams } from 'react-router'
-import { CheckIcon, ExternalLinkIcon, FileTextIcon, HomeIcon, Loader2Icon, LockIcon, LogOutIcon } from 'lucide-react'
+import { CheckIcon, ExternalLinkIcon, FileTextIcon, Loader2Icon, LogOutIcon } from 'lucide-react'
+import logo from '@/assets/mps-logo.png'
 import { amortization, loggedExtras, mortgageToday } from '@/lib/calc/amortization'
 import { homeValue } from '@/lib/calc/homeValue'
 import { todayIso } from '@/lib/dates'
 import { formatCurrency } from '@/lib/format'
-import { askLo, closedDocumentUrl, fetchClosed, fetchFile, fetchMe, fileCall, hasSession, putMyHomeUpload, recordExtraPayment, removeExtraPayment, setMyHomePreview, signIn, signInWithPassword, signOut, type MyHomeFileView } from '@/lib/myhome/api'
+import { askLo, closedDocumentUrl, fetchClosed, fetchFile, fetchMe, fileCall, hasSession, putMyHomeUpload, recordExtraPayment, removeExtraPayment, setMyHomePreview, signOut, type MyHomeFileView } from '@/lib/myhome/api'
 import { isSupabaseConfigured } from '@/lib/supabase'
 import type { MyHomeSignItem } from '../../supabase/functions/sign/rules'
-import { CODE_LENGTH, INVITE_TOKEN, cleanCode, emailLooksValid, type MyHomeClosed, type MyHomeMe } from '../../supabase/functions/myhome/rules'
+import type { MyHomeCore, MyHomeModule } from '../../supabase/functions/myhome/access'
+import type { MyHomeClosed, MyHomeMe } from '../../supabase/functions/myhome/rules'
 import { ItemCard, LoCard } from './PublicUploadPage'
 import { InfoItemCard } from './InfoItemCard'
 import { MyAssetsSection } from './MyHomeAssets'
+import { SharedSections } from './MyHomeShared'
 import { SignInMyHome } from './MyHomeSign'
+import { SetPasscode, SignIn } from './MyHomeSignIn'
 import { MyBudget } from './MyHomeBudget'
 import { HomeOptions } from './MyHomeOptions'
 import { NurtureFile } from './MyHomeGoals'
@@ -35,24 +36,23 @@ import { LettersAndHomes } from './PublicPortal'
 import { PORTAL_STEPS, type PortalView } from '../../supabase/functions/document-upload/portal'
 import { stillNeeded, type UploadItem } from '../../supabase/functions/document-upload/rules'
 
-type Screen = { kind: 'loading' } | { kind: 'signed_out'; note?: string } | { kind: 'off'; message: string } | { kind: 'home'; me: MyHomeMe }
+type Me = MyHomeMe & MyHomeCore
+type Screen = { kind: 'loading' } | { kind: 'signed_out'; note?: string } | { kind: 'set_passcode' } | { kind: 'home'; me: Me }
 
-const field =
-  'mt-1 h-12 w-full rounded-lg border border-input bg-white px-3.5 text-base outline-none focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-primary/20 aria-invalid:border-destructive'
-const primaryButton = 'h-12 w-full rounded-lg bg-primary text-base font-semibold text-white disabled:opacity-60'
+/** The reply as the page uses it, or null when it isn't one. */
+const meFrom = (b: Partial<Me>): Me | null =>
+  b.modules && b.files ? { firstName: b.firstName ?? '', modules: b.modules, properties: b.properties ?? [], documents: b.documents ?? [], files: b.files, lo: b.lo ?? null, limited: b.limited, applicationOpen: b.applicationOpen } : null
 
 export function MyHomePage() {
   const [screen, setScreen] = useState<Screen>(isSupabaseConfigured ? { kind: 'loading' } : { kind: 'signed_out', note: 'MyHome is not set up yet.' })
 
-  const load = async (fresh: boolean) => {
-    const r = await fetchMe(fresh)
-    if (r.status === 200 && r.body.files) return setScreen({ kind: 'home', me: { firstName: r.body.firstName ?? '', files: r.body.files, lo: r.body.lo ?? null, limited: r.body.limited, applicationOpen: r.body.applicationOpen } })
-    if (r.status === 403) {
-      await signOut()
-      return setScreen({ kind: 'off', message: r.body.error ?? 'This account is turned off.' })
-    }
-    if (r.status === 401) await signOut()
-    setScreen({ kind: 'signed_out', note: r.status === 401 ? undefined : r.body.error })
+  const load = async () => {
+    const r = await fetchMe()
+    const me = r.status === 200 ? meFrom(r.body) : null
+    if (me) return setScreen({ kind: 'home', me })
+    if (r.status === 403 && r.body.state === 'must_change') return setScreen({ kind: 'set_passcode' })
+    if (r.status === 401 || r.status === 403) await signOut()
+    setScreen({ kind: 'signed_out', note: r.status === 401 ? undefined : (r.body.error ?? 'Your MyHome could not load. Try again.') })
   }
 
   useEffect(() => {
@@ -62,14 +62,14 @@ export function MyHomePage() {
       if (!yes) return setScreen({ kind: 'signed_out' })
       // Already signed in on this phone: the link's token isn't needed in the address bar.
       if (window.location.search.includes('invite=')) window.history.replaceState(null, '', '/myhome')
-      void load(false)
+      void load()
     })
     // Runs once.
   }, [])
 
   if (screen.kind === 'loading')
     return (
-      <div className="flex min-h-screen items-center justify-center gap-2 bg-[#F4F7FB] text-sm text-muted-foreground">
+      <div className="flex min-h-screen items-center justify-center gap-2 bg-[#FAFAF8] text-sm text-muted-foreground">
         <Loader2Icon className="size-4 animate-spin" /> Loading…
       </div>
     )
@@ -80,10 +80,11 @@ export function MyHomePage() {
         onSignOut={() => {
           void signOut().then(() => setScreen({ kind: 'signed_out' }))
         }}
-        onReload={() => void load(false)}
+        onReload={() => void load()}
       />
     )
-  return <SignIn note={screen.kind === 'off' ? screen.message : screen.note} onSignedIn={() => void load(true)} />
+  if (screen.kind === 'set_passcode') return <SetPasscode onDone={() => void load()} onSignedOut={() => void signOut().then(() => setScreen({ kind: 'signed_out', note: 'Please sign in again.' }))} />
+  return <SignIn note={screen.note} onSignedIn={() => void load()} onMustChange={() => setScreen({ kind: 'set_passcode' })} />
 }
 
 /**
@@ -93,10 +94,11 @@ export function MyHomePage() {
  * Opened in MPS-HQ, so it is loaded only when asked for.
  */
 export function MyHomePreview({ loanId }: { loanId: string }) {
-  const [screen, setScreen] = useState<{ kind: 'loading' } | { kind: 'error'; message: string } | { kind: 'home'; me: MyHomeMe }>({ kind: 'loading' })
+  const [screen, setScreen] = useState<{ kind: 'loading' } | { kind: 'error'; message: string } | { kind: 'home'; me: Me }>({ kind: 'loading' })
   const load = async () => {
-    const r = await fetchMe(false)
-    if (r.status === 200 && r.body.files) return setScreen({ kind: 'home', me: { firstName: r.body.firstName ?? '', files: r.body.files, lo: r.body.lo ?? null, limited: r.body.limited, applicationOpen: r.body.applicationOpen } })
+    const r = await fetchMe()
+    const me = r.status === 200 ? meFrom(r.body) : null
+    if (me) return setScreen({ kind: 'home', me })
     setScreen({ kind: 'error', message: r.body.error ?? 'The preview could not load. Try again.' })
   }
   useEffect(() => {
@@ -115,136 +117,7 @@ export function MyHomePreview({ loanId }: { loanId: string }) {
   return <Home me={screen.me} preview onSignOut={() => undefined} onReload={() => void load()} />
 }
 
-function Brand({ small }: { small?: boolean }) {
-  return (
-    <div className="flex items-center gap-3">
-      <span className={`flex shrink-0 items-center justify-center rounded-xl bg-primary text-white ${small ? 'size-9' : 'size-12'}`}>
-        <HomeIcon className={small ? 'size-5' : 'size-6'} />
-      </span>
-      <div className="leading-tight">
-        <p className={`font-bold text-white ${small ? 'text-lg' : 'text-2xl'}`}>MyHome</p>
-        {!small && <p className="text-sm text-white/70">with MPS Mortgage</p>}
-      </div>
-    </div>
-  )
-}
-
 const Footer = () => <p className="px-4 py-6 text-center text-xs text-muted-foreground">MPS Mortgage LLC · NMLS #2501110 · Equal Housing Opportunity</p>
-
-// ---------------------------------------------------------------------------
-// Sign in: email + MyHome code, or the personal link + email
-// ---------------------------------------------------------------------------
-
-function SignIn({ note, onSignedIn }: { note?: string; onSignedIn: () => void }) {
-  const [params, setParams] = useSearchParams()
-  const typed = (params.get('invite') ?? '').toLowerCase()
-  const invite = INVITE_TOKEN.test(typed) ? typed : null
-  const [email, setEmail] = useState('')
-  const [code, setCode] = useState('')
-  // A password: for an account they made themselves on the application (Connor, 2026-12-10).
-  const [way, setWay] = useState<'code' | 'password'>('code')
-  const [password, setPassword] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const byPassword = !invite && way === 'password'
-
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!emailLooksValid(email)) return setError('Type your email address.')
-    if (byPassword) {
-      if (!password) return setError('Type your password.')
-      setBusy(true)
-      setError(null)
-      const problem = await signInWithPassword(email, password)
-      setBusy(false)
-      if (problem) return setError(problem)
-      return onSignedIn()
-    }
-    const c = cleanCode(code)
-    if (!c) return setError(`Type the ${CODE_LENGTH}-digit MyHome code from your email.`)
-    setBusy(true)
-    setError(null)
-    const problem = await signIn(invite ? { email: email.trim(), code: c, invite } : { email: email.trim(), code: c })
-    setBusy(false)
-    if (problem) return setError(problem)
-    // The link's token leaves the address bar once it has done its job.
-    if (invite) setParams({}, { replace: true })
-    onSignedIn()
-  }
-
-  return (
-    <div className="min-h-screen bg-[#F4F7FB] text-foreground">
-      <header className="bg-navy px-6 pt-10 pb-16">
-        <div className="mx-auto max-w-md">
-          <Brand />
-          <h1 className="mt-8 text-4xl leading-tight font-extrabold tracking-tight text-white">Your home loan, in one place. For good.</h1>
-          <p className="mt-3 text-base text-white/75">Track your loan, send documents, and after closing keep an eye on your home's value and equity.</p>
-        </div>
-      </header>
-      <main className="mx-auto -mt-8 max-w-md rounded-t-3xl bg-[#F4F7FB] px-4 pt-6 sm:px-6">
-        <form onSubmit={(e) => void submit(e)} className="space-y-4">
-          <div>
-            <h2 className="text-2xl font-bold tracking-tight">{invite ? 'Create your account' : 'Sign in to MyHome'}</h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {invite ? `No password. Type your email and the ${CODE_LENGTH}-digit MyHome code from the same email.` : byPassword ? 'Use the email and password you picked when you started your application.' : `Use your email and the ${CODE_LENGTH}-digit MyHome code MPS Mortgage sent you.`}
-            </p>
-          </div>
-          {!invite && (
-            <div role="tablist" aria-label="Sign in with" className="flex gap-1 rounded-lg bg-[#e9edf2] p-1 text-sm">
-              {(['code', 'password'] as const).map((w) => (
-                <button key={w} type="button" role="tab" aria-selected={way === w} onClick={() => (setWay(w), setError(null))} className={`flex-1 rounded-md py-2 font-semibold ${way === w ? 'bg-white shadow-sm' : 'text-muted-foreground'}`}>
-                  {w === 'code' ? 'MyHome code' : 'Password'}
-                </button>
-              ))}
-            </div>
-          )}
-          {note && <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">{note}</p>}
-          <div>
-            <label className="block text-sm font-semibold" htmlFor="myhome-email">
-              Email
-            </label>
-            <input id="myhome-email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} aria-invalid={!!error} className={field} />
-          </div>
-          {byPassword ? (
-            <div>
-              <label className="block text-sm font-semibold" htmlFor="myhome-password">
-                Password
-              </label>
-              <input id="myhome-password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} aria-invalid={!!error} className={field} />
-              <p className="mt-1.5 text-sm text-muted-foreground">Forgot it? Ask your loan officer for your MyHome code and sign in with that.</p>
-            </div>
-          ) : (
-          <div>
-            <label className="block text-sm font-semibold" htmlFor="myhome-code">
-              MyHome code
-            </label>
-            <input
-              id="myhome-code"
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              maxLength={CODE_LENGTH + 2}
-              value={code}
-              onChange={(e) => setCode(e.target.value)}
-              aria-invalid={!!error}
-              className={`${field} font-mono text-xl tracking-[0.4em]`}
-            />
-            <p className="mt-1.5 text-sm text-muted-foreground">Can't find it? Ask your loan officer to send it again.</p>
-          </div>
-          )}
-          {error && <p className="text-sm text-destructive">{error}</p>}
-          <button type="submit" disabled={busy || !email.trim() || !(byPassword ? password : code.trim())} className={primaryButton}>
-            {busy ? 'One moment…' : invite ? 'Create my MyHome account' : 'Sign in'}
-          </button>
-          <div className="flex gap-3 rounded-xl border bg-white p-4 text-sm text-muted-foreground">
-            <LockIcon className="mt-0.5 size-5 shrink-0 text-primary" />
-            <p>One account for every loan you have with us: this one, and any refi or next home later. You'll stay signed in on this phone.</p>
-          </div>
-        </form>
-      </main>
-      <Footer />
-    </div>
-  )
-}
 
 // ---------------------------------------------------------------------------
 // An open file (Stage 2): the borrower portal's sections
@@ -258,7 +131,7 @@ type FileScreen = { kind: 'loading' } | { kind: 'error'; message: string } | { k
  * A file that is no longer open, or no longer theirs, sends them back to their
  * list of loans; a lost session signs them out.
  */
-function OpenFile({ loanId, onGone, onSignedOut }: { loanId: string; onGone: () => void; onSignedOut: () => void }) {
+function OpenFile({ loanId, on, onGone, onSignedOut }: { loanId: string; on: (m: MyHomeModule) => boolean; onGone: () => void; onSignedOut: () => void }) {
   const [screen, setScreen] = useState<FileScreen>({ kind: 'loading' })
   const [signing, setSigning] = useState<MyHomeSignItem | null>(null)
   const call = fileCall(loanId)
@@ -318,13 +191,15 @@ function OpenFile({ loanId, onGone, onSignedOut }: { loanId: string; onGone: () 
   const done = view.items.filter((i) => !stillNeeded(i.status))
   return (
     <>
-      <LoanProgress view={view.portal} />
-      <section className="space-y-2" aria-labelledby="myhome-todo">
-        <h2 id="myhome-todo" className={eyebrow}>To do</h2>
-        {todoSigns.length + todo.length === 0 && <p className={`${card} text-sm text-muted-foreground`}>Nothing is needed from you right now. We'll put it here when something is.</p>}
-        {todoSigns.map((x) => <SignRow key={x.signerId} item={x} onOpen={setSigning} />)}
-        {todo.map(row)}
-      </section>
+      {on('progress') && <LoanProgress view={view.portal} />}
+      {(on('uploads') || on('signing')) && (
+        <section className="space-y-2" aria-labelledby="myhome-todo">
+          <h2 id="myhome-todo" className={eyebrow}>To do</h2>
+          {todoSigns.length + todo.length === 0 && <p className={`${card} text-sm text-muted-foreground`}>Nothing is needed from you right now. We'll put it here when something is.</p>}
+          {todoSigns.map((x) => <SignRow key={x.signerId} item={x} onOpen={setSigning} />)}
+          {todo.map(row)}
+        </section>
+      )}
       {doneSigns.length + done.length > 0 && (
         <section className="space-y-2" aria-labelledby="myhome-done">
           <h2 id="myhome-done" className={eyebrow}>Sent in</h2>
@@ -332,9 +207,7 @@ function OpenFile({ loanId, onGone, onSignedOut }: { loanId: string; onGone: () 
           {done.map(row)}
         </section>
       )}
-      <LettersAndHomes view={view.portal} call={call} onChanged={reload} onExpired={gone} shared />
-      <p className="rounded-xl border border-dashed border-muted-foreground/40 px-4 py-3 text-sm text-muted-foreground">After closing this becomes your home dashboard: value check-ups, equity, refi checks, start a new loan.</p>
-      <LoCard lo={view.lo} />
+      {on('home_requests') && <LettersAndHomes view={view.portal} call={call} onChanged={reload} onExpired={gone} shared />}
     </>
   )
 }
@@ -392,7 +265,7 @@ const monthDay = (iso: string) => new Date(`${iso.slice(0, 10)}T12:00:00`).toLoc
  * and key dates, the documents he published, and that loan's officer. The
  * automatic index estimate (Step B) and the equity card (Step C) come next.
  */
-function ClosedFile({ loanId, onGone, onSignedOut }: { loanId: string; onGone: () => void; onSignedOut: () => void }) {
+function ClosedFile({ loanId, on, onGone, onSignedOut }: { loanId: string; on: (m: MyHomeModule) => boolean; onGone: () => void; onSignedOut: () => void }) {
   const [screen, setScreen] = useState<ClosedScreen>({ kind: 'loading' })
 
   const load = async (opened: boolean) => {
@@ -427,11 +300,10 @@ function ClosedFile({ loanId, onGone, onSignedOut }: { loanId: string; onGone: (
   const loFirst = v.lo.name.split(/\s+/)[0] || 'your loan officer'
   return (
     <>
-      <HomeValue loanId={loanId} view={v} loFirst={loFirst} onAsked={(at) => setScreen({ kind: 'open', view: { ...v, asked: { ...v.asked, value_check: at } } })} onGone={onGone} />
-      <MyLoan loanId={loanId} view={v} onGone={onGone} />
-      <HomeOptions loanId={loanId} view={v} loFirst={loFirst} onAsked={(kind, at) => setScreen({ kind: 'open', view: { ...v, asked: { ...v.asked, [kind]: at } } })} onGone={onGone} />
+      {on('home_value') && <HomeValue loanId={loanId} view={v} loFirst={loFirst} onAsked={(at) => setScreen({ kind: 'open', view: { ...v, asked: { ...v.asked, value_check: at } } })} onGone={onGone} />}
+      {(on('home_value') || on('closing_documents')) && <MyLoan loanId={loanId} view={v} onGone={onGone} />}
+      {(on('options') || on('applications')) && <HomeOptions loanId={loanId} view={v} loFirst={loFirst} onAsked={(kind, at) => setScreen({ kind: 'open', view: { ...v, asked: { ...v.asked, [kind]: at } } })} onGone={onGone} />}
       {v.balance && <LoanSchedule loanId={loanId} balance={v.balance} extraPaid={v.extraPaid ?? []} onChanged={() => void load(false)} />}
-      <LoCard lo={v.lo} />
     </>
   )
 }
@@ -867,97 +739,80 @@ const openLine = (closingDate: string | null, address: string | null) =>
 /** "March 2021" from "2021-03-19". */
 const monthYear = (iso: string | null) => (iso ? new Date(`${iso.slice(0, 10)}T12:00:00`).toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) : null)
 
-function Home({ me, preview, onSignOut, onReload }: { me: MyHomeMe; preview?: boolean; onSignOut: () => void; onReload: () => void }) {
+function Home({ me, preview, onSignOut, onReload }: { me: Me; preview?: boolean; onSignOut: () => void; onReload: () => void }) {
   const [picked, setPicked] = useState(me.files[0]?.loanId ?? null)
   const file = me.files.find((f) => f.loanId === picked) ?? me.files[0] ?? null
-  const first = firstNameOf(me.firstName)
-  const initials = first.slice(0, 1) || 'M'
-  // A closed home: "Welcome home, Jordan" over its address and "Closed March 2021 · Conventional 30-year".
-  const closedHome = file?.view === 'closed' && file.address ? [file.address, file.city].filter(Boolean).join(', ') : null
-  const closedLine = file?.view === 'closed' ? [monthYear(file.closingDate) && `Closed ${monthYear(file.closingDate)}`, file.loanLine].filter(Boolean).join(' · ') : ''
+  const first = firstNameOf(me.firstName ?? '')
+  const on = (m: MyHomeModule) => me.modules.includes(m)
+  const line = !file
+    ? 'Everything your loan officer has shared with you.'
+    : file.view === 'active'
+      ? openLine(file.closingDate, file.address) || HEADLINE.active
+      : file.view === 'closed'
+        ? [file.address, monthYear(file.closingDate) && `Closed ${monthYear(file.closingDate)}`, file.loanLine].filter(Boolean).join(' · ') || HEADLINE.closed
+        : HEADLINE.nurture
   return (
-    <div className={`${preview ? '' : 'min-h-screen '}bg-[#F4F7FB] text-foreground`}>
-      <header className="bg-primary px-4 pt-5 pb-14">
-        <div className="mx-auto max-w-2xl">
-          <div className="flex items-center justify-between">
-            <Brand small />
-            {!preview && (
-              <button type="button" onClick={onSignOut} className="flex h-9 items-center gap-1.5 rounded-full border border-white/25 px-3 text-sm font-medium text-white" title="Sign out on this device">
-                <span className="flex size-6 items-center justify-center rounded-full bg-white/15 text-xs font-bold">{initials}</span>
-                <LogOutIcon className="size-4" />
-                <span className="sr-only">Sign out</span>
-              </button>
-            )}
-          </div>
-          {closedHome ? (
-            <>
-              <p className="mt-6 text-white/75">{first ? `Welcome home, ${first}` : 'Welcome home'}</p>
-              <h1 className="text-3xl leading-tight font-extrabold tracking-tight text-white">{closedHome}</h1>
-              {closedLine && <p className="mt-1 text-white/75">{closedLine}</p>}
-            </>
-          ) : (
-            <>
-              <p className="mt-6 text-xs font-semibold tracking-[0.12em] text-white/80 uppercase">MyHome with MPS</p>
-              <h1 className="mt-1 text-3xl leading-tight font-extrabold tracking-tight text-white">{first ? `Hi ${first}` : 'Hi'}</h1>
-              <p className="mt-1 text-white/85">{(file?.view === 'active' && openLine(file.closingDate, file.address)) || (file?.view === 'closed' ? closedLine : file ? HEADLINE[file.view] : 'Welcome to MyHome.')}</p>
-            </>
-          )}
-          {me.files.length > 1 && (
-            <div className="mt-4 flex gap-2 overflow-x-auto pb-1" role="tablist" aria-label="Your loans">
-              {me.files.map((f) => (
-                <button
-                  key={f.loanId}
-                  type="button"
-                  role="tab"
-                  aria-selected={f.loanId === file?.loanId}
-                  onClick={() => setPicked(f.loanId)}
-                  className={`shrink-0 rounded-full px-4 py-2 text-sm font-semibold whitespace-nowrap ${f.loanId === file?.loanId ? 'bg-white text-navy' : 'border border-white/30 text-white'}`}
-                >
-                  {f.label}
-                </button>
-              ))}
-            </div>
+    <div className={`${preview ? '' : 'min-h-screen '}bg-[#FAFAF8] text-[#1F2328]`}>
+      <header className="border-b border-[#E6E4DF] bg-white px-4">
+        <div className="mx-auto flex h-14 max-w-2xl items-center gap-2.5">
+          <img src={logo} alt="" className="size-8 object-contain" />
+          <span className="flex-1 font-bold">MyHome</span>
+          {!preview && (
+            <button type="button" onClick={onSignOut} className="flex h-11 items-center gap-1.5 px-1 text-sm font-medium text-[#5F6368]">
+              <LogOutIcon className="size-4" />
+              Sign out
+            </button>
           )}
         </div>
       </header>
-      <main className="mx-auto -mt-8 max-w-2xl space-y-4 px-4">
+      <main className="mx-auto max-w-2xl space-y-6 px-4 pt-5">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">{first ? `Hi ${first}` : 'Hi'}</h1>
+          <p className="mt-0.5 text-sm text-[#5F6368]">{line}</p>
+        </div>
         {me.applicationOpen && (
-          <a href="/apply" className="flex items-center gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 shadow-soft">
+          <a href="/apply" className="flex items-center gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4">
             <span className="min-w-0 flex-1">
               <span className="block font-bold">Finish your mortgage application</span>
-              <span className="block text-sm text-muted-foreground">Your answers are saved. Pick up where you left off.</span>
+              <span className="block text-sm text-[#5F6368]">Your answers are saved. Pick up where you left off.</span>
             </span>
-            <span className="shrink-0 rounded-full bg-primary px-4 py-2 text-sm font-semibold text-white">Continue</span>
+            <span className="shrink-0 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white">Continue</span>
           </a>
         )}
-        {file?.view === 'active' ? (
-          // key: picking another loan starts its view fresh.
-          <OpenFile key={file.loanId} loanId={file.loanId} onGone={onReload} onSignedOut={onSignOut} />
-        ) : file?.view === 'closed' ? (
-          <ClosedFile key={file.loanId} loanId={file.loanId} onGone={onReload} onSignedOut={onSignOut} />
-        ) : file?.view === 'nurture' ? (
-          <NurtureFile key={file.loanId} loanId={file.loanId} onGone={onReload} onSignedOut={onSignOut} />
-        ) : (
-          <>
-            <section className="rounded-xl border bg-white p-5 shadow-soft">
-              {file ? (
-                <>
-                  <h2 className="text-lg font-bold tracking-tight">{file.label}</h2>
-                  <p className="mt-1 text-sm text-muted-foreground">Your numbers and your readiness plan will show here.</p>
-                </>
-              ) : (
-                <>
-                  <h2 className="text-lg font-bold tracking-tight">No loans to show yet</h2>
-                  <p className="mt-1 text-sm text-muted-foreground">When your loan officer has a loan for you, it shows here.</p>
-                </>
-              )}
-            </section>
-            {me.lo && <LoCard lo={me.lo} />}
-          </>
+        <SharedSections core={me} onGone={onReload} />
+        {/* Every part below is a module that is off until it's switched on; with them off, no files are sent at all. */}
+        {file && (
+          <div className="space-y-4">
+            {me.files.length > 1 && (
+              <div className="flex gap-2 overflow-x-auto pb-1" role="tablist" aria-label="Your loans">
+                {me.files.map((f) => (
+                  <button
+                    key={f.loanId}
+                    type="button"
+                    role="tab"
+                    aria-selected={f.loanId === file.loanId}
+                    onClick={() => setPicked(f.loanId)}
+                    className={`h-11 shrink-0 rounded-lg border px-4 text-sm font-semibold whitespace-nowrap ${f.loanId === file.loanId ? 'border-primary bg-primary text-white' : 'border-[#E6E4DF] bg-white'}`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+            )}
+            {/* key: picking another loan starts its view fresh. */}
+            {file.view === 'active' ? (
+              <OpenFile key={file.loanId} loanId={file.loanId} on={on} onGone={onReload} onSignedOut={onSignOut} />
+            ) : file.view === 'closed' ? (
+              <ClosedFile key={file.loanId} loanId={file.loanId} on={on} onGone={onReload} onSignedOut={onSignOut} />
+            ) : (
+              <NurtureFile key={file.loanId} loanId={file.loanId} on={on} onGone={onReload} onSignedOut={onSignOut} />
+            )}
+          </div>
         )}
-        {/* My assets are the person's, on every file (a Nurture file shows them with its goals). */}
-        {file && file.view !== 'nurture' && !me.limited && <MyAssetsSection key={`assets-${file.loanId}`} />}
-        {file && file.view !== 'nurture' && !me.limited && <MyBudget key={`budget-${file.loanId}`} />}
+        {/* My assets and budget are the person's, on every file (a Nurture file shows them with its goals). */}
+        {file?.view !== 'nurture' && !me.limited && on('assets') && <MyAssetsSection />}
+        {file?.view !== 'nurture' && !me.limited && on('budget') && <MyBudget />}
+        {me.lo && <LoCard lo={me.lo} />}
       </main>
       <Footer />
     </div>

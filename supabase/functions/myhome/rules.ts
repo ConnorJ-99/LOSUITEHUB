@@ -2,33 +2,13 @@
 // Function follows and the shapes it returns. Pure, with no imports, so the
 // function (Deno), the /myhome page and the tests share it.
 
-export const CODE_LENGTH = 6
-/** Wrong tries (code or email) in an hour before an account locks for the hour. */
-export const WRONG_LIMIT = 5
-
-export const isLocked = (wrongInLastHour: number) => wrongInLastHour >= WRONG_LIMIT
-
 /** The personal link's token: /myhome?invite=<64 hex>. */
 export const INVITE_TOKEN = /^[0-9a-f]{64}$/
-
-/** Compares two codes without stopping at the first different digit. */
-export function sameCode(a: string, b: string): boolean {
-  if (a.length !== b.length) return false
-  let diff = 0
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i)
-  return diff === 0
-}
 
 export const normEmail = (e: string | null | undefined) => e?.trim().toLowerCase() || null
 
 /** Loose on purpose: something@something.something, no spaces. */
 export const emailLooksValid = (e: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e.trim())
-
-/** The typed code with spaces and dashes taken out, or null when it isn't 6 digits. */
-export function cleanCode(typed: string): string | null {
-  const c = typed.replace(/[\s-]/g, '')
-  return new RegExp(`^\\d{${CODE_LENGTH}}$`).test(c) ? c : null
-}
 
 export type AccountStatus = 'invited' | 'active' | 'off'
 
@@ -41,7 +21,7 @@ export interface AccountMatch {
 /**
  * The one account a typed email signs in to: an invited or active account whose
  * person has that email. None, or two people sharing it, means no sign-in (the
- * page says the same thing as a wrong code, so it never tells who has an account).
+ * page says the same thing as a wrong passcode, so it never tells who has an account).
  */
 export function pickAccount(rows: AccountMatch[], typed: string): { accountId: string } | { problem: 'none' | 'shared' } {
   const t = normEmail(typed)
@@ -188,6 +168,23 @@ export interface MyHomeClosed {
   lo: MyHomeLo
 }
 
+/** A closed file's view with only the parts whose module is on (access.ts); the rest never leaves the function. */
+export function trimClosed(v: MyHomeClosed, on: readonly string[]): MyHomeClosed {
+  const value = on.includes('home_value')
+  const options = on.includes('options')
+  const asked: MyHomeClosed['asked'] = {}
+  if (value && v.asked.value_check) asked.value_check = v.asked.value_check
+  if (options && v.asked.refi_check) asked.refi_check = v.asked.refi_check
+  if (options && v.asked.equity_check) asked.equity_check = v.asked.equity_check
+  return {
+    ...v,
+    ...(value ? {} : { monthlyPayment: null, annualTaxes: null, annualInsurance: null, insuranceRenewsOn: null, homesteadFiled: null, value: null, index: null, balance: null, links: [], extraPaid: [] }),
+    documents: on.includes('closing_documents') ? v.documents : [],
+    asked,
+    options: { refiCard: options && v.options.refiCard, equityCard: options && v.options.equityCard, startNew: on.includes('applications') && v.options.startNew, refiMonthly: options ? v.options.refiMonthly : null },
+  }
+}
+
 /** "Start something new" from a closed file: what they'd like to do next. */
 export type StartGoal = 'purchase' | 'refinance' | 'equity'
 export const START_GOALS: StartGoal[] = ['purchase', 'refinance', 'equity']
@@ -220,9 +217,8 @@ export interface MyHomeLo {
   photoUrl: string | null
 }
 
-/** What `me` returns to a signed-in borrower. */
+/** What `me` returns to a signed-in borrower, next to what myhome_my_view() gives (MyHomeCore in access.ts). */
 export interface MyHomeMe {
-  firstName: string
   files: (MyHomeFile & { label: string })[]
   lo: MyHomeLo | null
   /** They made this account themselves and Connor hasn't linked it yet: this file only, no assets or budget. */
@@ -231,10 +227,6 @@ export interface MyHomeMe {
   applicationOpen?: boolean
 }
 
-/** The same words whether the email or the code is wrong, so the page never tells who has an account. */
-export const NO_MATCH = "That email and code don't match. Check the MyHome email from MPS Mortgage, or ask your loan officer."
-export const LOCKED = 'Too many tries. Please wait an hour, or contact your loan officer.'
-export const LINK_GONE = 'This MyHome link is no longer active. Ask your loan officer for your MyHome code.'
 export const NOT_SIGNED_IN = 'Please sign in again.'
 /** A file that isn't theirs (or doesn't exist): the same words either way. */
 export const NOT_YOURS = "That loan isn't in your MyHome."

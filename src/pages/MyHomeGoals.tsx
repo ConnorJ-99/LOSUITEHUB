@@ -18,12 +18,12 @@ import { fetchNurture, followAssets, sendGoalUpdate } from '@/lib/myhome/api'
 import { goalLine, goalProgress, savingsPace } from '@/lib/calc/goals'
 import { todayIso } from '@/lib/dates'
 import { formatCurrency } from '@/lib/format'
+import type { MyHomeModule } from '../../supabase/functions/myhome/access'
 import type { GoalUpdateKind, MyHomeAsset, MyHomeGoal, MyHomeNurture } from '../../supabase/functions/myhome/rules'
 import { MyAssets, assetsTotal, useMyAssets } from './MyHomeAssets'
 import { MyBudget } from './MyHomeBudget'
 import { HomesILike } from './MyHomeHomes'
 import { MyPlan } from './MyHomePlan'
-import { LoCard } from './PublicUploadPage'
 
 const card = 'rounded-xl border bg-white p-5 shadow-soft'
 const shortDate = (iso: string) => new Date(`${iso.slice(0, 10)}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
@@ -35,7 +35,7 @@ const dollars = (s: string) => {
 
 type Screen = { kind: 'loading' } | { kind: 'error'; message: string } | { kind: 'open'; view: MyHomeNurture }
 
-export function NurtureFile({ loanId, onGone, onSignedOut }: { loanId: string; onGone: () => void; onSignedOut: () => void }) {
+export function NurtureFile({ loanId, on, onGone, onSignedOut }: { loanId: string; on: (m: MyHomeModule) => boolean; onGone: () => void; onSignedOut: () => void }) {
   const [screen, setScreen] = useState<Screen>({ kind: 'loading' })
   const mine = useMyAssets()
   const load = async (opened: boolean) => {
@@ -98,9 +98,8 @@ export function NurtureFile({ loanId, onGone, onSignedOut }: { loanId: string; o
         <GoalCard key={g.id} loanId={loanId} goal={g} assets={assets} loFirst={loFirst} onChanged={() => void load(false)} onGone={onGone} />
       ))}
       {screen.view.isPurchase && <HomesILike loanId={loanId} homes={screen.view.homes ?? []} loFirst={loFirst} onChanged={() => void load(false)} onGone={onGone} />}
-      <MyAssets state={mine.state} onChanged={changed} loFirst={loFirst} />
-      <MyBudget savingsGoal={savingsGoal} loFirst={loFirst} />
-      <LoCard lo={lo} />
+      {on('assets') && <MyAssets state={mine.state} onChanged={changed} loFirst={loFirst} />}
+      {on('budget') && <MyBudget savingsGoal={savingsGoal} loFirst={loFirst} />}
     </>
   )
 }

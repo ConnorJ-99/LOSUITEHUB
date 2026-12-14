@@ -6,13 +6,14 @@
 //   portal (/u/{token}): the portal link's token + its 24-hour session (after
 //     the email check, same rules as the portal); the application belongs to
 //     that borrower's file.
-//   account (/apply, Connor 2026-12-10): `create_account` comes first: name,
-//     email, phone and a password. It makes the lead at once (intake_web_lead)
-//     and, only when that's a brand-new person, a MyHome login and account
-//     (self-made, seeing only this file until Connor links it). Someone who
-//     matches a person already here gets no account (Connor sends their MyHome
-//     sign-in). After that the page sends the MyHome session (Authorization)
-//     and the application is the account's latest one.
+//   account (a MyHome borrower): their MyHome session (Authorization) while
+//     "New applications" is on for them; the application is the account's
+//     latest one.
+// create_account (/apply, Connor 2026-12-10): name, email and phone make the
+//     lead at once (intake_web_lead), then the application goes on by resume
+//     code. Since MyHome v2 (2026-12-14) it makes no login: MyHome accounts
+//     come only from "Invite to MyHome" on the file. Someone who matches a
+//     person already here gets no application from here.
 // Actions: create_account, start, load, save (one step at a time), submit.
 // submit: every step checked again here (form.ts); no Social Security number
 // anywhere; the credit authorization consent saved with its wording version
@@ -27,6 +28,7 @@
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2.118.0'
 import { CREDIT_AUTH_VERSION, STEPS, blankAnswers, hasSsn, intakePayload, loanFromFile, normalizeAnswers, stepProblems, submitProblems, thankYouDrafts, type ApplicationAnswers, type StepId } from './form.ts'
 import { linkState, sessionValid } from '../document-upload/rules.ts'
+import { sessionIdOf } from '../myhome/access.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -37,7 +39,6 @@ const reply = (status: number, body: unknown) => new Response(JSON.stringify(bod
 const MAX_BODY_BYTES = 200_000
 const HEX64 = /^[0-9a-f]{64}$/i
 const STARTS_PER_HOUR = 5
-const MIN_PASSWORD = 8
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 const admin = () => createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } })
@@ -90,6 +91,10 @@ async function signedInAccount(db: SupabaseClient, request: Request): Promise<Ac
   const row = a.data as (Account & { status: string; self_made: boolean | null; linked_at: string | null }) | null
   if (!row) return reply(401, { state: 'sign_in', error: 'Sign in to your account to continue.' })
   if (row.status === 'off') return reply(403, { error: 'This account is turned off. Contact your loan officer.' })
+  // A live MyHome sign-in with "New applications" switched on for them (Settings → MyHome).
+  const ok = await db.rpc('myhome_session_ok', { p_user: user.id, p_session: sessionIdOf(jwt), p_module: 'applications' })
+  if (ok.error) throw new Error(ok.error.message)
+  if (ok.data !== true) return reply(401, { state: 'sign_in', error: 'Sign in to MyHome to continue.' })
   // Self-made and not linked yet: only the file its application started.
   return { id: row.id, organization_id: row.organization_id, contact_id: row.contact_id, limited_to_loan_id: row.self_made && !row.linked_at ? row.limited_to_loan_id : null }
 }
@@ -121,31 +126,22 @@ async function tooManyStarts(db: SupabaseClient, ip: string | null) {
 }
 
 const text = (v: unknown, max = 100) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
-const randomDigits = (n: number) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => String(b % 10)).join('')
 
 /**
- * "Create your account" (Connor, 2026-12-10): the lead is made now. A brand-new
- * person gets a MyHome login with their password and an account that sees only
- * this file until Connor links it. Nothing is emailed or texted.
+ * Their name, email and phone before the application (Connor, 2026-12-10): the
+ * lead is made now, and the page gets a resume code for the application.
+ * Nothing is emailed or texted, and no login is made.
  */
 async function createAccount(request: Request, db: SupabaseClient, body: Record<string, unknown>) {
   const firstName = text(body.firstName)
   const lastName = text(body.lastName)
   const email = text(body.email, 200).toLowerCase()
   const phone = text(body.phone, 30).replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '')
-  const password = typeof body.password === 'string' ? body.password : ''
   if (!firstName || !lastName) return reply(400, { error: 'Type your first and last name.' })
   if (!EMAIL.test(email)) return reply(400, { error: 'Type your email address.' })
   if (phone && phone.length !== 10) return reply(400, { error: 'Type a 10-digit phone number, or leave it blank.' })
-  if (password.length < MIN_PASSWORD || password.length > 72) return reply(400, { error: `Pick a password of at least ${MIN_PASSWORD} characters.` })
-  if (password.trim().toLowerCase() === email) return reply(400, { error: "Your password can't be your email." })
   const ip = await ipHash(request)
   if (await tooManyStarts(db, ip)) return reply(429, { error: 'Thanks! You have started a few applications already. Please try again in an hour.' })
-
-  // Already a login with this email (theirs, or a team login): sign in instead.
-  const login = await db.rpc('myhome_auth_user', { p_email: email })
-  if (login.error) throw new Error(login.error.message)
-  if (((login.data ?? []) as unknown[]).length) return reply(409, { state: 'has_account', error: 'There is already an account with this email. Sign in instead.' })
 
   const org = await db.from('organizations').select('id').order('created_at').limit(1).single()
   if (org.error) throw new Error(org.error.message)
@@ -161,29 +157,14 @@ async function createAccount(request: Request, db: SupabaseClient, body: Record<
   const r = intake.data as { outcome: string; first_outcome?: string; loan_id: string; contact_id: string }
   const o = r.outcome === 'already_received' ? r.first_outcome : r.outcome
   if (o !== 'new_lead') {
-    // Someone already here: no account made from a typed email. Their loan officer has the file and sends the MyHome sign-in.
+    // Someone already here: nothing more from a typed email. Their loan officer has the file.
     return reply(200, { matched: true })
   }
 
-  const user = await db.auth.admin.createUser({ email, password, email_confirm: true, app_metadata: { myhome: true }, user_metadata: { full_name: `${firstName} ${lastName}` } })
-  if (user.error || !user.data.user) {
-    console.error('create_account login failed:', user.error?.message)
-    return reply(400, { error: /password/i.test(user.error?.message ?? '') ? 'Pick a stronger password (longer, with letters and numbers).' : 'Your account could not be made. Try again, or contact your loan officer.' })
-  }
-  const acct = await db
-    .from('borrower_accounts')
-    .insert({ organization_id: organizationId, contact_id: r.contact_id, user_id: user.data.user.id, status: 'active', activated_at: new Date().toISOString(), invite_code: randomDigits(6), invite_token: randomHex(), self_made: true, limited_to_loan_id: r.loan_id })
-    .select('id')
-    .single()
-  if (acct.error) {
-    await db.auth.admin.deleteUser(user.data.user.id)
-    throw new Error(acct.error.message)
-  }
-  const accountId = (acct.data as { id: string }).id
-  const ins = await db.from('borrower_applications').insert({ id: appId, organization_id: organizationId, loan_id: r.loan_id, contact_id: r.contact_id, borrower_account_id: accountId, assigned_to_email: lo, answers, step: STEPS[0].id, outcome: 'new_lead', ip_hash: ip })
+  const resume = randomHex()
+  const ins = await db.from('borrower_applications').insert({ id: appId, organization_id: organizationId, loan_id: r.loan_id, contact_id: r.contact_id, resume_hash: await sha256(resume), assigned_to_email: lo, answers, step: STEPS[0].id, outcome: 'new_lead', ip_hash: ip })
   if (ins.error) throw new Error(ins.error.message)
-  await db.from('myhome_events').insert({ organization_id: organizationId, account_id: accountId, contact_id: r.contact_id, loan_id: r.loan_id, kind: 'self_signup' })
-  return reply(200, { ok: true })
+  return reply(200, { ok: true, resume })
 }
 
 /** The portal link and session the page presents (same rules as the portal), or a reply to send back. */
@@ -315,8 +296,8 @@ async function submit(request: Request, db: SupabaseClient, body: Record<string,
     .eq('status', 'in_progress')
   if (upd.error) throw new Error(upd.error.message)
 
-  // The file a self-made account's lead started before the loan step: it takes the purpose they picked (while still a new lead).
-  if (app.borrower_account_id && app.loan_id && outcome === 'new_lead' && answers.loan.purpose) {
+  // The file made when they typed their name and email, before the loan step: it takes the purpose they picked (while still a new lead).
+  if (app.loan_id && outcome === 'new_lead' && answers.loan.purpose) {
     const pick = await db.from('loans').update({ purpose: answers.loan.purpose }).eq('id', app.loan_id).eq('stage', 'lead').eq('organization_id', app.organization_id)
     if (pick.error) console.error('purpose update failed:', pick.error.message)
   }

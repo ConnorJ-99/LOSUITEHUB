@@ -2,17 +2,26 @@
 // Verify JWT is ON. /myhome talks only to this; borrowers never query tables
 // (their login has no organization_members row, so RLS shows them nothing).
 // It uses the service role, so it checks everything itself:
-//   sign_in    email + the person's permanent MyHome code, with or without
-//              their personal link (/myhome?invite=…, never expires). 5 wrong
-//              tries in an hour lock the account for the hour; a wrong email and
-//              a wrong code get the same answer. Then it makes or updates the
-//              MyHome login (marked myhome in app metadata, so it gets no staff
-//              profile and can't join the team) and returns a one-time sign-in
-//              key (generateLink, which emails nothing); the page trades it for
-//              a session with verifyOtp on its own client.
-//   me         the signed-in borrower: first name, every file they're a
-//              borrower on (lost ones left out) with its MyHome view (active,
-//              nurture, closed), and their loan officer's card.
+// MyHome v2 (Connor, 2026-12-14; 20270324000000_myhome_v2.sql):
+//   invite     a TEAM login who can see the person (checked as them, under
+//              RLS): makes the MyHome login if needed and a new temporary
+//              passcode (8 characters, 7 days), and returns it with the link
+//              token, once, for the Copy box. Again = "Reset passcode": the old
+//              passcode, link and sessions stop working. Nothing is sent.
+//   sign_in    email + passcode, with or without the personal link. The
+//              database checks the passcode (a bcrypt hash; 5 wrong tries =
+//              15 minutes), then the Supabase session is made HERE and
+//              remembered. The Supabase password is random and never the
+//              passcode, and any session not made here is refused.
+//   set_passcode  their own passcode, at the first sign-in. Until then every
+//              other action is refused.
+//   me         what they may see (myhome_my_view(), run as the borrower): the
+//              modules that are on, their properties, letters and estimates;
+//              their files only when a module that shows one is on; and their
+//              loan officer's card.
+//   pdf        a one-minute link to a letter or estimate in that view
+// Every other action belongs to a module (access.ts) and answers "not
+// available" while it is off. The actions below are all off by default.
 // Stage 2 (open files, the borrower portal's sections, same rules and shapes
 // as the document-upload function; each checks the file is theirs and open):
 //   file       the status step and its message, their document checklist with
@@ -20,7 +29,6 @@
 //              and that file's loan officer
 //   upload_url / uploaded   a one-time signed upload for one of their items,
 //              then the upload recorded on the Documents tab and the item received
-//   pdf        a one-minute link to a published letter or estimate PDF
 //   home_request "Request numbers" for a home (submit_myhome_request())
 // Closed view, Step A (a closed file; Connor 2026-11-20):
 //   closed     the home, closed date and loan type/term, monthly payment,
@@ -65,13 +73,13 @@
 //              file only), file, closed, nurture, pdf or closed_pdf. Read only:
 //              nothing is recorded (no opened/pdf events, no sign-in) and every
 //              other action is refused.
-// Never sends anything: the code and link reach the borrower only through
-// Connor's GHL email ("Send MyHome code to GHL", the ghl function).
+// Never sends anything.
 
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2.118.0'
+import { EXPIRED, LINK_GONE, LOCKED, MODULE_OFF, NO_MATCH, actionAllowed, downloadName, fileModules, passcodeProblem, sessionIdOf, temporaryPasscode, type MyHomeCore, type MyHomeModule } from './access.ts'
 import { myHomeItems, type MyHomeItem } from './items.ts'
-import { ASK_KINDS, ASSET_CATEGORIES, BUDGET_SCHEDULE_VALUES, START_GOALS, CODE_LENGTH, GOAL_UPDATE_KINDS, INVITE_TOKEN, LINK_GONE, LOCKED, NOT_OPEN, NOT_SIGNED_IN, NOT_YOURS, NO_MATCH, STAFF_EMAIL, TURNED_OFF, areaForCounty, cleanCode, countyName, emailLooksValid, fileLabel, isLocked, loanLine, normEmail, orderFiles, pickAccount, sameCode, viewFor, zillowUrl, type AccountMatch, type AccountStatus, type AskKind, type AssetCategory, type BudgetSchedule, type StartGoal, type MyHomeAssets, type MyHomeBudget, type GoalUpdateKind, type MyHomeClosed, type MyHomeFile, type MyHomeGoal, type MyHomeLo, type MyHomeMe, type MyHomeMilestone, type MyHomeNurture, type MyHomePlan, type MyHomeView } from './rules.ts'
-import { groupByHome, homeRequestProblem, portalStep, stepMessage, type HomeRequestInput, type PortalDoc, type PortalMilestone, type PortalStage, type PortalView, type RequestStatus } from '../document-upload/portal.ts'
+import { ASK_KINDS, ASSET_CATEGORIES, BUDGET_SCHEDULE_VALUES, START_GOALS, GOAL_UPDATE_KINDS, INVITE_TOKEN, NOT_OPEN, NOT_SIGNED_IN, NOT_YOURS, STAFF_EMAIL, TURNED_OFF, areaForCounty, countyName, emailLooksValid, fileLabel, loanLine, normEmail, orderFiles, pickAccount, trimClosed, viewFor, zillowUrl, type AccountMatch, type AccountStatus, type AskKind, type AssetCategory, type BudgetSchedule, type StartGoal, type MyHomeAssets, type MyHomeBudget, type GoalUpdateKind, type MyHomeClosed, type MyHomeFile, type MyHomeGoal, type MyHomeLo, type MyHomeMe, type MyHomeMilestone, type MyHomeNurture, type MyHomePlan, type MyHomeView } from './rules.ts'
+import { groupByHome, homeRequestProblem, portalStep, stepMessage, type HomeRequestInput, type PortalMilestone, type PortalStage, type PortalView, type RequestStatus } from '../document-upload/portal.ts'
 import { isMyHomeSigner, linkState, type MyHomeSignItem, type SignStatus } from '../sign/rules.ts'
 import { cleanAnswers, infoFor, type InfoAnswers, type InfoQuestion } from '../document-upload/info.ts'
 import { canUpload, fileProblem, safeFileName, type UploadItem } from '../document-upload/rules.ts'
@@ -86,6 +94,10 @@ const CORS = {
 const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { ...CORS, 'Content-Type': 'application/json' } })
 
 const URL_ = Deno.env.get('SUPABASE_URL')!
+const randomHex = () => Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, '0')).join('')
+const bearer = (request: Request) => (request.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '')
+/** The database as the signed-in person: RLS and auth.uid() apply. */
+const asPerson = (jwt: string) => createClient(URL_, Deno.env.get('SUPABASE_ANON_KEY')!, { global: { headers: { Authorization: `Bearer ${jwt}` } }, auth: { persistSession: false, autoRefreshToken: false } })
 const admin = () => createClient(URL_, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } })
 
 interface AccountRow {
@@ -104,7 +116,11 @@ interface AccountRow {
    * person-wide pages (assets, budget). Undefined = every file.
    */
   onlyLoan?: string
+  /** What they may see right now (myhome_my_view()): the modules that are on and the rows behind them. */
+  core: MyHomeCore
 }
+
+const has = (account: AccountRow, m: MyHomeModule) => account.core.modules.includes(m)
 
 const NOT_LINKED = 'Your loan officer will open this for you once your account is linked.'
 
@@ -130,64 +146,18 @@ async function loCard(db: SupabaseClient, organizationId: string, loId: string |
 }
 
 // ---------------------------------------------------------------------------
-// sign_in: email + MyHome code, or the personal link + email
+// invite (the team), sign_in and set_passcode
 // ---------------------------------------------------------------------------
 
-interface Candidate extends AccountRow {
-  contact_email: string | null
-  invite_code: string
+interface Login {
+  id: string
+  organization_id: string
+  contact_id: string
+  user_id: string | null
 }
 
-const wrongCount = async (db: SupabaseClient, accountId: string) => {
-  const hourAgo = new Date(Date.now() - 3600_000).toISOString()
-  const r = await db.from('myhome_events').select('id', { count: 'exact', head: true }).eq('account_id', accountId).eq('kind', 'code_wrong').gte('created_at', hourAgo)
-  return r.count ?? 0
-}
-
-/** Checks the email and code (or link), then makes or updates the MyHome login and hands the page a one-time sign-in key. */
-async function signIn(db: SupabaseClient, body: Record<string, unknown>): Promise<Response> {
-  const email = normEmail(typeof body.email === 'string' ? body.email : '')
-  if (!email || !emailLooksValid(email)) return reply(400, { error: 'Type your email address.' })
-  const invite = typeof body.invite === 'string' ? body.invite.toLowerCase() : null
-  // The code is always needed, with or without the personal link (Connor, 2026-11-20).
-  const code = cleanCode(typeof body.code === 'string' ? body.code : '')
-  if (!code) return reply(400, { error: `Type the ${CODE_LENGTH}-digit MyHome code from your email.` })
-  let account: Candidate
-
-  if (invite) {
-    // The personal link: it never expires, but the typed email and code must be the person's.
-    if (!INVITE_TOKEN.test(invite)) return reply(404, { error: LINK_GONE })
-    const r = await db.from('borrower_accounts').select('id, organization_id, contact_id, user_id, status, invite_code, contact:contacts ( email )').eq('invite_token', invite).maybeSingle()
-    if (r.error) throw new Error(r.error.message)
-    const row = r.data as unknown as (AccountRow & { invite_code: string; contact: { email: string | null } | null }) | null
-    if (!row || row.status === 'off') return reply(404, { error: LINK_GONE })
-    account = { ...row, contact_email: row.contact?.email ?? null }
-    if (isLocked(await wrongCount(db, account.id))) return reply(429, { error: LOCKED })
-    // A wrong email and a wrong code get the same answer.
-    if (normEmail(account.contact_email) !== email || !sameCode(code, account.invite_code)) {
-      await event(db, account, 'code_wrong', { via: 'link' })
-      return reply(403, { error: NO_MATCH })
-    }
-  } else {
-    const found = await db.rpc('myhome_accounts_for_email', { p_email: email })
-    if (found.error) throw new Error(found.error.message)
-    const rows = (found.data ?? []) as { account_id: string; status: AccountStatus; user_id: string | null; organization_id: string; contact_id: string; contact_email: string | null; invite_code: string }[]
-    const pick = pickAccount(rows.map((r): AccountMatch => ({ accountId: r.account_id, status: r.status, contactEmail: r.contact_email })), email)
-    if ('problem' in pick) {
-      // Two people share the email: nobody signs in by code until Connor sorts it out. Recorded on each.
-      if (pick.problem === 'shared') for (const r of rows.filter((x) => x.status !== 'off')) await event(db, { id: r.account_id, organization_id: r.organization_id, contact_id: r.contact_id }, 'code_refused', { reason: 'shared_email' })
-      return reply(403, { error: NO_MATCH })
-    }
-    const r = rows.find((x) => x.account_id === pick.accountId)!
-    account = { id: r.account_id, organization_id: r.organization_id, contact_id: r.contact_id, user_id: r.user_id, status: r.status, contact_email: r.contact_email, invite_code: r.invite_code }
-    if (isLocked(await wrongCount(db, account.id))) return reply(429, { error: LOCKED })
-    if (!sameCode(code, account.invite_code)) {
-      await event(db, account, 'code_wrong', { via: 'code' })
-      return reply(403, { error: NO_MATCH })
-    }
-  }
-
-  // The login: the one with this email, else the account's own (its email updated), else a new one.
+/** The account's Supabase login for this email: the one with it, else the account's own (its email updated), else a new one. */
+async function ensureLogin(db: SupabaseClient, account: Login, email: string): Promise<string | Response> {
   const login = await db.rpc('myhome_auth_user', { p_email: email })
   if (login.error) throw new Error(login.error.message)
   const existing = ((login.data ?? []) as { user_id: string; is_myhome: boolean }[])[0] ?? null
@@ -199,9 +169,9 @@ async function signIn(db: SupabaseClient, body: Record<string, unknown>): Promis
     }
     const taken = await db.from('borrower_accounts').select('id').eq('user_id', existing.user_id).neq('id', account.id).maybeSingle()
     if (taken.data || (account.user_id && account.user_id !== existing.user_id)) {
-      // That email is another MyHome account's login: leave both alone and let Connor look.
+      // That email is another MyHome account's login: leave both alone.
       await event(db, account, 'code_refused', { reason: 'login_taken' })
-      return reply(409, { error: 'This email is already used by another MyHome account. Contact your loan officer.' })
+      return reply(409, { error: 'This email is already used by another MyHome account.' })
     }
     userId = existing.user_id
   } else if (account.user_id) {
@@ -209,7 +179,7 @@ async function signIn(db: SupabaseClient, body: Record<string, unknown>): Promis
     if (u.error) throw new Error(u.error.message)
     userId = account.user_id
   } else {
-    const u = await db.auth.admin.createUser({ email, email_confirm: true, app_metadata: { myhome: true } })
+    const u = await db.auth.admin.createUser({ email, email_confirm: true, password: randomHex(), app_metadata: { myhome: true } })
     if (u.error || !u.data.user) throw new Error(u.error?.message ?? 'Could not make the login.')
     userId = u.data.user.id
   }
@@ -217,32 +187,135 @@ async function signIn(db: SupabaseClient, body: Record<string, unknown>): Promis
     const link = await db.from('borrower_accounts').update({ user_id: userId }).eq('id', account.id)
     if (link.error) throw new Error(link.error.message)
   }
+  return userId
+}
 
-  // A one-time sign-in key for this login. Nothing is emailed: the page trades it for a session right away.
+/** The signed-in team member, or the reply to send instead. */
+async function teamMember(db: SupabaseClient, request: Request): Promise<{ id: string; staff: SupabaseClient } | Response> {
+  const jwt = bearer(request)
+  const user = jwt ? (await db.auth.getUser(jwt)).data.user : null
+  if (!user) return reply(401, { error: 'Please sign in to MPS-HQ again.' })
+  if (user.app_metadata?.myhome === true) return reply(403, { error: 'Only the MPS-HQ team can do this.' })
+  return { id: user.id, staff: asPerson(jwt) }
+}
+
+/** Invite, or reset the passcode (the same thing for an account that exists). The passcode leaves here once and only its hash is kept. */
+async function invite(db: SupabaseClient, request: Request, body: Record<string, unknown>): Promise<Response> {
+  const who = await teamMember(db, request)
+  if (who instanceof Response) return who
+  if (typeof body.contactId !== 'string' || !UUID.test(body.contactId)) return reply(400, { error: 'Pick the borrower.' })
+  // As the team member: can they see this person, is there an email, is it a team login, does someone else use it?
+  const made = await who.staff.rpc('invite_to_myhome', { p_contact_id: body.contactId, p_new_code: false })
+  if (made.error) return reply(400, { error: made.error.message })
+  const r = await db.from('borrower_accounts').select('id, organization_id, contact_id, user_id, contact:contacts ( email )').eq('id', made.data as string).single()
+  if (r.error) throw new Error(r.error.message)
+  const account = r.data as unknown as Login & { contact: { email: string | null } | null }
+  const userId = await ensureLogin(db, account, normEmail(account.contact?.email)!)
+  if (userId instanceof Response) return userId
+  // Never the passcode, so Supabase's own password sign-in can't be used to guess it.
+  const locked = await db.auth.admin.updateUserById(userId, { password: randomHex() })
+  if (locked.error) throw new Error(locked.error.message)
+  const passcode = temporaryPasscode((n) => crypto.getRandomValues(new Uint8Array(n)))
+  const token = await db.rpc('myhome_set_temporary', { p_account: account.id, p_passcode: passcode, p_by: who.id })
+  if (token.error) throw new Error(token.error.message)
+  return reply(200, { token: token.data, passcode })
+}
+
+/** Checks the email and passcode, then makes the session here and remembers it. */
+async function signIn(db: SupabaseClient, body: Record<string, unknown>): Promise<Response> {
+  const email = normEmail(typeof body.email === 'string' ? body.email : '')
+  if (!email || !emailLooksValid(email)) return reply(400, { error: 'Type your email address.' })
+  const passcode = typeof body.passcode === 'string' ? body.passcode : ''
+  if (!passcode) return reply(400, { error: 'Type your passcode.' })
+  const link = typeof body.invite === 'string' ? body.invite.toLowerCase() : null
+  let account: Login | null = null
+  if (link) {
+    // The personal link opens one person's account: the typed email must be theirs.
+    if (!INVITE_TOKEN.test(link)) return reply(404, { error: LINK_GONE })
+    const r = await db.from('borrower_accounts').select('id, organization_id, contact_id, user_id, status, contact:contacts ( email )').eq('invite_token', link).maybeSingle()
+    if (r.error) throw new Error(r.error.message)
+    const row = r.data as unknown as (Login & { status: AccountStatus; contact: { email: string | null } | null }) | null
+    if (!row || row.status === 'off') return reply(404, { error: LINK_GONE })
+    if (normEmail(row.contact?.email) === email) account = row
+  } else {
+    const found = await db.rpc('myhome_accounts_for_email', { p_email: email })
+    if (found.error) throw new Error(found.error.message)
+    const rows = (found.data ?? []) as { account_id: string; status: AccountStatus; user_id: string | null; organization_id: string; contact_id: string; contact_email: string | null }[]
+    const pick = pickAccount(rows.map((r): AccountMatch => ({ accountId: r.account_id, status: r.status, contactEmail: r.contact_email })), email)
+    const r = 'problem' in pick ? null : rows.find((x) => x.account_id === pick.accountId)!
+    if (r) account = { id: r.account_id, organization_id: r.organization_id, contact_id: r.contact_id, user_id: r.user_id }
+  }
+  // No account: the same work and the same answer as a wrong passcode.
+  const check = await db.rpc('myhome_check_passcode', { p_account: account?.id ?? null, p_passcode: passcode })
+  if (check.error) throw new Error(check.error.message)
+  if (check.data === 'locked') return reply(429, { error: LOCKED })
+  if (check.data === 'expired') return reply(403, { error: EXPIRED })
+  if (!account || (check.data !== 'ok' && check.data !== 'must_change')) return reply(403, { error: NO_MATCH })
+
+  const userId = await ensureLogin(db, account, email)
+  if (userId instanceof Response) return userId
+  // A one-time key (nothing is emailed), traded for the session here.
   const key = await db.auth.admin.generateLink({ type: 'magiclink', email })
   if (key.error || !key.data.properties?.hashed_token) throw new Error(key.error?.message ?? 'Could not sign you in. Try again.')
-  return reply(200, { tokenHash: key.data.properties.hashed_token, type: key.data.properties.verification_type ?? 'magiclink' })
+  const anon = createClient(URL_, Deno.env.get('SUPABASE_ANON_KEY')!, { auth: { persistSession: false, autoRefreshToken: false } })
+  const got = await anon.auth.verifyOtp({ token_hash: key.data.properties.hashed_token, type: 'magiclink' })
+  const session = got.data.session
+  const sessionId = session ? sessionIdOf(session.access_token) : null
+  if (got.error || !session || !sessionId) throw new Error(got.error?.message ?? 'Could not sign you in. Try again.')
+  const kept = await db.rpc('myhome_add_session', { p_account: account.id, p_session: sessionId })
+  if (kept.error) throw new Error(kept.error.message)
+  if (check.data === 'ok') {
+    await db.from('borrower_accounts').update({ last_signed_in_at: new Date().toISOString() }).eq('id', account.id)
+    await event(db, account, 'signed_in')
+  }
+  return reply(200, { accessToken: session.access_token, refreshToken: session.refresh_token, mustChange: check.data === 'must_change' })
+}
+
+/** Their own passcode, at the first sign-in (myhome_set_own() checks the session, the 7 days and that it isn't the temporary one). */
+async function setPasscode(db: SupabaseClient, request: Request, body: Record<string, unknown>): Promise<Response> {
+  const jwt = bearer(request)
+  const user = jwt ? (await db.auth.getUser(jwt)).data.user : null
+  const sessionId = sessionIdOf(jwt)
+  if (!user || !sessionId) return reply(401, { error: NOT_SIGNED_IN })
+  const passcode = typeof body.passcode === 'string' ? body.passcode : ''
+  const problem = passcodeProblem(passcode, typeof body.again === 'string' ? body.again : '')
+  if (problem) return reply(400, { error: problem })
+  const a = await db.from('borrower_accounts').select('id').eq('user_id', user.id).maybeSingle()
+  if (!a.data) return reply(401, { error: NOT_SIGNED_IN })
+  const r = await db.rpc('myhome_set_own', { p_account: (a.data as { id: string }).id, p_session: sessionId, p_passcode: passcode })
+  if (r.error) return reply(400, { error: r.error.message })
+  return reply(200, { ok: true })
 }
 
 // ---------------------------------------------------------------------------
 // me
 // ---------------------------------------------------------------------------
 
-/** The signed-in borrower's account, or the reply to send instead. */
+/** The signed-in borrower's account and what they may see, or the reply to send instead. */
 async function signedIn(db: SupabaseClient, request: Request): Promise<AccountRow | Response> {
-  const jwt = (request.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '')
+  const jwt = bearer(request)
   if (!jwt) return reply(401, { error: NOT_SIGNED_IN })
   const u = await db.auth.getUser(jwt)
   const user = u.data.user
   if (u.error || !user) return reply(401, { error: NOT_SIGNED_IN })
   if (user.app_metadata?.myhome !== true) return reply(403, { error: 'This is an MPS-HQ team login. MyHome is for borrowers.' })
-  // select('*'): the self sign-up columns may not exist yet (before 20270318000000_myhome_self_signup.sql).
-  const a = await db.from('borrower_accounts').select('*').eq('user_id', user.id).maybeSingle()
+  const a = await db.from('borrower_accounts').select('id, organization_id, contact_id, user_id, status, self_made, linked_at, limited_to_loan_id').eq('user_id', user.id).maybeSingle()
   if (a.error) throw new Error(a.error.message)
-  const row = a.data as (AccountRow & { self_made?: boolean; linked_at?: string | null; limited_to_loan_id?: string | null }) | null
+  const row = a.data as (Omit<AccountRow, 'core'> & { self_made: boolean; linked_at: string | null; limited_to_loan_id: string | null }) | null
   if (!row) return reply(401, { error: NOT_SIGNED_IN })
   if (row.status === 'off') return reply(403, { error: TURNED_OFF, state: 'off' })
-  const account: AccountRow = { id: row.id, organization_id: row.organization_id, contact_id: row.contact_id, user_id: row.user_id, status: row.status, email: user.email ?? '' }
+  // As the borrower: null unless this is a live session with their own passcode set.
+  const view = await asPerson(jwt).rpc('myhome_my_view')
+  if (view.error) throw new Error(view.error.message)
+  if (!view.data) {
+    const [p, live] = await Promise.all([
+      db.from('myhome_passcodes').select('must_change_passcode').eq('account_id', row.id).maybeSingle(),
+      db.from('myhome_sessions').select('session_id').eq('account_id', row.id).eq('session_id', sessionIdOf(jwt) ?? NOBODY).maybeSingle(),
+    ])
+    if (live.data && (p.data as { must_change_passcode: boolean } | null)?.must_change_passcode) return reply(403, { error: 'Set your own passcode first.', state: 'must_change' })
+    return reply(401, { error: NOT_SIGNED_IN })
+  }
+  const account: AccountRow = { id: row.id, organization_id: row.organization_id, contact_id: row.contact_id, user_id: row.user_id, status: row.status, email: user.email ?? '', core: view.data as MyHomeCore }
   // A missing file (deleted) leaves nothing to see, never everything.
   if (row.self_made && !row.linked_at) account.onlyLoan = row.limited_to_loan_id ?? NOBODY
   return account
@@ -262,18 +335,8 @@ interface LoanRow {
 }
 
 /** The borrower and their files; a preview (onlyLoan) shows that one file and records nothing. */
-async function me(db: SupabaseClient, account: AccountRow, fresh: boolean, onlyLoan: string | null = null): Promise<MyHomeMe> {
-  const now = new Date().toISOString()
-  if (account.status === 'invited' && !account.preview) await db.from('borrower_accounts').update({ status: 'active', activated_at: now }).eq('id', account.id)
-  if (fresh && !account.preview) {
-    await db.from('borrower_accounts').update({ last_signed_in_at: now }).eq('id', account.id)
-    await event(db, account, 'signed_in')
-  }
-
-  const [person, on] = await Promise.all([
-    db.from('contacts').select('first_name').eq('id', account.contact_id).single(),
-    db.from('loan_borrowers').select('loan_id').eq('contact_id', account.contact_id),
-  ])
+async function me(db: SupabaseClient, account: AccountRow, onlyLoan: string | null = null): Promise<MyHomeMe & MyHomeCore> {
+  const on = await db.from('loan_borrowers').select('loan_id').eq('contact_id', account.contact_id)
   const loanIds = ((on.data ?? []) as { loan_id: string }[]).map((x) => x.loan_id).filter((id) => (!onlyLoan || id === onlyLoan) && (!account.onlyLoan || id === account.onlyLoan))
   const loans = loanIds.length
     ? ((await db.from('loans').select('id, stage, purpose, closing_date, created_at, assigned_lo_id, subject_property_id, mortgage_type, term_months, program_name').in('id', loanIds).eq('organization_id', account.organization_id)).data ?? []) as LoanRow[]
@@ -291,10 +354,11 @@ async function me(db: SupabaseClient, account: AccountRow, fresh: boolean, onlyL
   )
   const lo = files.length ? await loCard(db, account.organization_id, files[0].lo) : null
   // Their latest application, when it's still being filled in (a preview never looks).
-  const app = account.preview ? null : await db.from('borrower_applications').select('status').eq('borrower_account_id', account.id).order('created_at', { ascending: false }).limit(1).maybeSingle()
+  const app = account.preview || !has(account, 'applications') ? null : await db.from('borrower_applications').select('status').eq('borrower_account_id', account.id).order('created_at', { ascending: false }).limit(1).maybeSingle()
   return {
-    firstName: (person.data as { first_name: string } | null)?.first_name ?? '',
-    files: files.map(({ lo: _lo, ...f }) => ({ ...f, label: fileLabel(f) })),
+    ...account.core,
+    // A file is sent only when a module that shows that kind of file is on.
+    files: files.filter((f) => fileModules(f.view).some((m) => has(account, m))).map(({ lo: _lo, ...f }) => ({ ...f, label: fileLabel(f) })),
     lo,
     ...(account.onlyLoan ? { limited: true } : {}),
     ...((app?.data as { status: string } | null)?.status === 'in_progress' ? { applicationOpen: true } : {}),
@@ -306,7 +370,8 @@ async function me(db: SupabaseClient, account: AccountRow, fresh: boolean, onlyL
 // ---------------------------------------------------------------------------
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const PUBLISHABLE = ['preapproval_letter', 'fee_worksheet', 'loan_comparison']
+/** Letters and estimates have their own modules, so they're never "closing documents". */
+const LETTERS_AND_ESTIMATES = '(preapproval_letter,fee_worksheet,loan_comparison)'
 
 interface OpenFile {
   id: string
@@ -353,27 +418,25 @@ async function itemsOf(db: SupabaseClient, account: AccountRow, l: OpenFile): Pr
   return myHomeItems(r.data as unknown as (ItemRow & MyHomeItem)[], account.contact_id)
 }
 
-/** The status step, published letters and estimates by home, and this person's home requests. */
+/** The status step (loan progress) and this person's home requests (request numbers), each only while its module is on. Letters and estimates come with `me`. */
 async function portalView(db: SupabaseClient, account: AccountRow, l: OpenFile): Promise<PortalView> {
-  const [milestones, person, settings, docs, homes, requests] = await Promise.all([
+  const [milestones, person, settings, homes, requests] = await Promise.all([
     db.from('loan_milestones').select('milestone').eq('loan_id', l.id),
     db.from('contacts').select('first_name').eq('id', account.contact_id).single(),
     db.from('messaging_settings').select('portal_stage_messages').eq('organization_id', l.organization_id).maybeSingle(),
-    db.from('loan_documents').select('id, kind, file_name, property_id, published_at').eq('loan_id', l.id).not('published_at', 'is', null).in('kind', PUBLISHABLE).order('published_at', { ascending: false }),
     db.from('properties').select('id, address_line, city, list_price').eq('loan_id', l.id),
     db.from('portal_property_requests').select('id, property_id, address_line, price, status, wants_letter, wants_estimate, created_at').eq('loan_id', l.id).eq('contact_id', account.contact_id),
   ])
   const step = portalStep(l.stage, ((milestones.data ?? []) as { milestone: PortalMilestone }[]).map((m) => m.milestone))
   const custom = (settings.data as { portal_stage_messages: Record<string, unknown> } | null)?.portal_stage_messages ?? null
-  const published: PortalDoc[] = ((docs.data ?? []) as { id: string; kind: PortalDoc['kind']; file_name: string; property_id: string | null; published_at: string }[]).map((d) => ({ id: d.id, kind: d.kind, name: d.file_name, propertyId: d.property_id, publishedAt: d.published_at }))
   const homeRows = ((homes.data ?? []) as { id: string; address_line: string; city: string | null; list_price: number | null }[]).map((h) => ({ id: h.id, address: h.city ? `${h.address_line}, ${h.city}` : h.address_line, price: h.list_price == null ? null : Number(h.list_price) }))
   const reqRows = ((requests.data ?? []) as { id: string; property_id: string | null; address_line: string; price: number; status: RequestStatus; wants_letter: boolean; wants_estimate: boolean; created_at: string }[]).map((r) => ({ id: r.id, propertyId: r.property_id, address: r.address_line, price: Number(r.price), status: r.status, wantsLetter: r.wants_letter, wantsEstimate: r.wants_estimate, createdAt: r.created_at }))
   return {
     borrowerFirstName: (person.data as { first_name: string } | null)?.first_name ?? '',
-    step,
-    stepMessage: stepMessage(step, custom),
-    homes: groupByHome(homeRows, reqRows, published),
-    isPurchase: l.purpose === 'purchase',
+    step: has(account, 'progress') ? step : 'application_received',
+    stepMessage: has(account, 'progress') ? stepMessage(step, custom) : '',
+    homes: has(account, 'home_requests') ? groupByHome(homeRows, reqRows, []) : [],
+    isPurchase: has(account, 'home_requests') && l.purpose === 'purchase',
   }
 }
 
@@ -401,7 +464,7 @@ async function signItems(db: SupabaseClient, account: AccountRow, l: OpenFile): 
 }
 
 async function fileView(db: SupabaseClient, account: AccountRow, l: OpenFile, opened: boolean) {
-  const items = await itemsOf(db, account, l)
+  const items = has(account, 'uploads') ? await itemsOf(db, account, l) : []
   const docs = items.length ? await db.from('loan_documents').select('document_request_id, file_name, created_at').in('document_request_id', items.map((i) => i.id)).order('created_at') : { data: [] }
   const files = (docs.data ?? []) as { document_request_id: string; file_name: string; created_at: string }[]
   if (opened) await event(db, account, 'opened', {}, l.id)
@@ -415,18 +478,19 @@ async function fileView(db: SupabaseClient, account: AccountRow, l: OpenFile, op
     files: files.filter((f) => f.document_request_id === i.id).map((f) => ({ name: f.file_name, uploadedAt: f.created_at })),
     ...infoFor(i, account.contact_id),
   }))
-  const [portal, lo, sign] = await Promise.all([portalView(db, account, l), loCard(db, l.organization_id, l.assigned_lo_id), signItems(db, account, l)])
+  const [portal, lo, sign] = await Promise.all([portalView(db, account, l), loCard(db, l.organization_id, l.assigned_lo_id), has(account, 'signing') ? signItems(db, account, l) : []])
   return { items: out, portal, lo, sign }
 }
 
-async function pdf(db: SupabaseClient, account: AccountRow, l: OpenFile, documentId: unknown): Promise<Response> {
-  if (typeof documentId !== 'string' || !UUID.test(documentId)) return reply(400, { error: 'That document is not available.' })
-  const doc = await db.from('loan_documents').select('storage_path').eq('id', documentId).eq('loan_id', l.id).not('published_at', 'is', null).in('kind', PUBLISHABLE).maybeSingle()
-  const path = (doc.data as { storage_path: string } | null)?.storage_path
-  if (!path) return reply(404, { error: 'That document is not available.' })
-  const signed = await db.storage.from('loan-files').createSignedUrl(path, 60)
+/** A one-minute link to a letter or estimate in what they may see right now (myhome_my_view()). */
+async function pdf(db: SupabaseClient, account: AccountRow, body: Record<string, unknown>): Promise<Response> {
+  const d = account.core.documents.find((x) => x.id === body.documentId)
+  if (!d) return reply(404, { error: 'That document is not available.' })
+  const doc = await db.from('loan_documents').select('storage_path').eq('id', d.id).single()
+  if (doc.error) throw new Error(doc.error.message)
+  const signed = await db.storage.from('loan-files').createSignedUrl((doc.data as { storage_path: string }).storage_path, 60, body.download === true ? { download: downloadName(d) } : undefined)
   if (signed.error || !signed.data) return reply(500, { error: 'The PDF could not open. Try again.' })
-  await event(db, account, 'pdf', { documentId }, l.id)
+  await event(db, account, 'pdf', { documentId: d.id }, d.loanId)
   return reply(200, { url: signed.data.signedUrl })
 }
 
@@ -591,7 +655,7 @@ async function closedView(db: SupabaseClient, account: AccountRow, l: OpenFile, 
     ln.subject_property_id
       ? db.from('properties').select('address_line, city, state, zip, county, insurance_renewal_date, homestead_filed, estimated_value, estimated_value_on, annual_taxes, annual_insurance').eq('id', ln.subject_property_id).maybeSingle()
       : Promise.resolve({ data: null, error: null }),
-    db.from('loan_documents').select('id, file_name, published_at').eq('loan_id', l.id).not('published_at', 'is', null).order('published_at', { ascending: false }),
+    db.from('loan_documents').select('id, file_name, published_at').eq('loan_id', l.id).not('published_at', 'is', null).not('kind', 'in', LETTERS_AND_ESTIMATES).order('published_at', { ascending: false }),
     db.from('myhome_events').select('kind, created_at').eq('account_id', account.id).eq('loan_id', l.id).in('kind', ASK_KINDS.map((k) => `${k}_requested`)).is('handled_at', null).gte('created_at', dayAgo),
     loCard(db, l.organization_id, l.assigned_lo_id),
     db.from('myhome_extra_payments').select('id, paid_on, amount').eq('loan_id', l.id).eq('account_id', account.id).is('removed_at', null).order('paid_on'),
@@ -712,7 +776,7 @@ async function startNew(db: SupabaseClient, account: AccountRow, l: OpenFile, go
 /** A one-minute link to a document Connor published on the closed file. */
 async function closedPdf(db: SupabaseClient, account: AccountRow, l: OpenFile, documentId: unknown): Promise<Response> {
   if (typeof documentId !== 'string' || !UUID.test(documentId)) return reply(400, { error: 'That document is not available.' })
-  const doc = await db.from('loan_documents').select('storage_path').eq('id', documentId).eq('loan_id', l.id).not('published_at', 'is', null).maybeSingle()
+  const doc = await db.from('loan_documents').select('storage_path').eq('id', documentId).eq('loan_id', l.id).not('published_at', 'is', null).not('kind', 'in', LETTERS_AND_ESTIMATES).maybeSingle()
   const path = (doc.data as { storage_path: string } | null)?.storage_path
   if (!path) return reply(404, { error: 'That document is not available.' })
   const signed = await db.storage.from('loan-files').createSignedUrl(path, 60)
@@ -729,7 +793,7 @@ async function ask(db: SupabaseClient, account: AccountRow, l: OpenFile, kind: u
   return reply(200, { askedAt: r.data })
 }
 
-const FILE_ACTIONS = ['file', 'pdf', 'home_request', 'upload_url', 'uploaded', 'answer']
+const FILE_ACTIONS = ['file', 'home_request', 'upload_url', 'uploaded', 'answer']
 const CLOSED_ACTIONS = ['closed', 'closed_pdf', 'ask', 'extra_payment', 'remove_payment', 'start_new']
 const NURTURE_ACTIONS = ['nurture', 'goal_update', 'goal_follow', 'home_add', 'plan_pdf', 'milestone_done']
 const ASSET_ACTIONS = ['assets', 'asset_save', 'asset_remove']
@@ -1045,21 +1109,17 @@ async function removePayment(db: SupabaseClient, account: AccountRow, paymentId:
 // Preview: a team member sees the file the way its primary borrower does
 // ---------------------------------------------------------------------------
 
-const PREVIEW_READS: Record<string, MyHomeView | 'me' | 'assets' | 'budget'> = { me: 'me', assets: 'assets', budget: 'budget', file: 'active', pdf: 'active', closed: 'closed', closed_pdf: 'closed', nurture: 'nurture', plan_pdf: 'nurture' }
+const PREVIEW_READS: Record<string, MyHomeView | 'me' | 'assets' | 'budget' | 'pdf'> = { me: 'me', assets: 'assets', budget: 'budget', pdf: 'pdf', file: 'active', closed: 'closed', closed_pdf: 'closed', nurture: 'nurture', plan_pdf: 'nurture' }
 const PREVIEW_ONLY = "This is a preview. The borrower can do this in their own MyHome; nothing changes from here."
 const NOBODY = '00000000-0000-0000-0000-000000000000'
 
 async function preview(db: SupabaseClient, request: Request, body: Record<string, unknown>): Promise<Response> {
-  const jwt = (request.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '')
-  const u = jwt ? await db.auth.getUser(jwt) : null
-  const user = u?.data.user
-  if (!user) return reply(401, { error: 'Sign in to MPS-HQ to preview MyHome.' })
-  if (user.app_metadata?.myhome === true) return reply(403, { error: 'Only the MPS-HQ team can preview MyHome.' })
+  const who = await teamMember(db, request)
+  if (who instanceof Response) return who
   const loanId = body.loanId
   if (typeof loanId !== 'string' || !UUID.test(loanId)) return reply(404, { error: "You can't see this file." })
   // The file rule decides, as the signed-in team member (RLS), never the service role.
-  const staff = createClient(URL_, Deno.env.get('SUPABASE_ANON_KEY')!, { global: { headers: { Authorization: `Bearer ${jwt}` } }, auth: { persistSession: false } })
-  const seen = await staff.from('loans').select('id').eq('id', loanId).maybeSingle()
+  const seen = await who.staff.from('loans').select('id').eq('id', loanId).maybeSingle()
   if (!seen.data) return reply(404, { error: "You can't see this file." })
   const want = typeof body.inner === 'string' ? PREVIEW_READS[body.inner] : undefined
   if (!want) return reply(403, { error: PREVIEW_ONLY })
@@ -1069,16 +1129,19 @@ async function preview(db: SupabaseClient, request: Request, body: Record<string
   if (!p) return reply(404, { error: 'This file has no primary borrower yet.' })
   const acct = await db.from('borrower_accounts').select('id, status').eq('contact_id', p.contact_id).maybeSingle()
   const a = acct.data as { id: string; status: AccountStatus } | null
-  const account: AccountRow = { id: a?.id ?? NOBODY, organization_id: p.organization_id, contact_id: p.contact_id, user_id: null, status: a?.status ?? 'invited', preview: true }
+  const view = await db.rpc('myhome_view_for', { p_contact: p.contact_id, p_only_loan: loanId })
+  if (view.error) throw new Error(view.error.message)
+  const account: AccountRow = { id: a?.id ?? NOBODY, organization_id: p.organization_id, contact_id: p.contact_id, user_id: null, status: a?.status ?? 'invited', preview: true, core: view.data as MyHomeCore }
 
-  if (want === 'me') return reply(200, await me(db, account, false, loanId))
+  if (want === 'me') return reply(200, await me(db, account, loanId))
+  if (!actionAllowed(account.core.modules, body.inner as string)) return reply(403, { error: MODULE_OFF, state: 'module_off' })
+  if (want === 'pdf') return await pdf(db, account, body)
   if (want === 'assets') return reply(200, await assetsView(db, account))
   if (want === 'budget') return reply(200, await budgetView(db, account))
   const l = await fileFor(db, account, loanId, want)
   if (l instanceof Response) return l
   if (body.inner === 'file') return reply(200, await fileView(db, account, l, false))
-  if (body.inner === 'pdf') return await pdf(db, account, l, body.documentId)
-  if (body.inner === 'closed') return reply(200, await closedView(db, account, l, false))
+  if (body.inner === 'closed') return reply(200, trimClosed(await closedView(db, account, l, false), account.core.modules))
   if (body.inner === 'closed_pdf') return await closedPdf(db, account, l, body.documentId)
   if (body.inner === 'plan_pdf') return await planPdf(db, account, l, body.documentId)
   return reply(200, await nurtureView(db, account, l, false))
@@ -1090,61 +1153,54 @@ Deno.serve(async (request) => {
   const body = ((await request.json().catch(() => null)) ?? {}) as Record<string, unknown>
   const db = admin()
   try {
-    if (body.action === 'sign_in') return await signIn(db, body)
-    if (body.action === 'preview') return await preview(db, request, body)
-    if (body.action === 'me') {
-      const account = await signedIn(db, request)
-      if (account instanceof Response) return account
-      return reply(200, await me(db, account, body.fresh === true))
-    }
-    if (typeof body.action === 'string' && FILE_ACTIONS.includes(body.action)) {
-      const account = await signedIn(db, request)
-      if (account instanceof Response) return account
+    const action = typeof body.action === 'string' ? body.action : ''
+    if (action === 'sign_in') return await signIn(db, body)
+    if (action === 'set_passcode') return await setPasscode(db, request, body)
+    if (action === 'invite') return await invite(db, request, body)
+    if (action === 'preview') return await preview(db, request, body)
+    const account = await signedIn(db, request)
+    if (account instanceof Response) return account
+    if (action === 'me') return reply(200, await me(db, account))
+    // Everything else belongs to a module, and is refused while it's off.
+    if (!actionAllowed(account.core.modules, action, body.kind)) return reply(403, { error: MODULE_OFF, state: 'module_off' })
+    if (action === 'pdf') return await pdf(db, account, body)
+    if (FILE_ACTIONS.includes(action)) {
       const l = await fileFor(db, account, body.loanId, 'active')
       if (l instanceof Response) return l
-      if (body.action === 'file') return reply(200, await fileView(db, account, l, body.opened === true))
-      if (body.action === 'pdf') return await pdf(db, account, l, body.documentId)
-      if (body.action === 'home_request') return await homeRequest(db, account, l, body.request)
-      if (body.action === 'answer') return await answer(db, account, l, body)
+      if (action === 'file') return reply(200, await fileView(db, account, l, body.opened === true))
+      if (action === 'home_request') return await homeRequest(db, account, l, body.request)
+      if (action === 'answer') return await answer(db, account, l, body)
       return await upload(db, account, l, body)
     }
-    if (typeof body.action === 'string' && CLOSED_ACTIONS.includes(body.action)) {
-      const account = await signedIn(db, request)
-      if (account instanceof Response) return account
+    if (CLOSED_ACTIONS.includes(action)) {
       const l = await fileFor(db, account, body.loanId, 'closed')
       if (l instanceof Response) return l
-      if (body.action === 'closed') return reply(200, await closedView(db, account, l, body.opened === true))
-      if (body.action === 'closed_pdf') return await closedPdf(db, account, l, body.documentId)
-      if (body.action === 'extra_payment') return await extraPayment(db, account, l, body)
-      if (body.action === 'remove_payment') return await removePayment(db, account, body.paymentId)
-      if (body.action === 'start_new') return await startNew(db, account, l, body.goal)
+      if (action === 'closed') return reply(200, trimClosed(await closedView(db, account, l, body.opened === true), account.core.modules))
+      if (action === 'closed_pdf') return await closedPdf(db, account, l, body.documentId)
+      if (action === 'extra_payment') return await extraPayment(db, account, l, body)
+      if (action === 'remove_payment') return await removePayment(db, account, body.paymentId)
+      if (action === 'start_new') return await startNew(db, account, l, body.goal)
       return await ask(db, account, l, body.kind)
     }
-    if (typeof body.action === 'string' && NURTURE_ACTIONS.includes(body.action)) {
-      const account = await signedIn(db, request)
-      if (account instanceof Response) return account
+    if (NURTURE_ACTIONS.includes(action)) {
       const l = await fileFor(db, account, body.loanId, 'nurture')
       if (l instanceof Response) return l
-      if (body.action === 'nurture') return reply(200, await nurtureView(db, account, l, body.opened === true))
-      if (body.action === 'goal_follow') return await goalFollow(db, account, l, body)
-      if (body.action === 'home_add') return await homeAdd(db, account, l, body)
-      if (body.action === 'plan_pdf') return await planPdf(db, account, l, body.documentId)
-      if (body.action === 'milestone_done') return await milestoneDone(db, account, l, body)
+      if (action === 'nurture') return reply(200, await nurtureView(db, account, l, body.opened === true))
+      if (action === 'goal_follow') return await goalFollow(db, account, l, body)
+      if (action === 'home_add') return await homeAdd(db, account, l, body)
+      if (action === 'plan_pdf') return await planPdf(db, account, l, body.documentId)
+      if (action === 'milestone_done') return await milestoneDone(db, account, l, body)
       return await goalUpdate(db, account, l, body)
     }
-    if (typeof body.action === 'string' && ASSET_ACTIONS.includes(body.action)) {
-      const account = await signedIn(db, request)
-      if (account instanceof Response) return account
+    if (ASSET_ACTIONS.includes(action)) {
       if (account.onlyLoan) return reply(403, { error: NOT_LINKED })
-      if (body.action === 'assets') return reply(200, await assetsView(db, account))
-      if (body.action === 'asset_save') return await assetSave(db, account, body)
+      if (action === 'assets') return reply(200, await assetsView(db, account))
+      if (action === 'asset_save') return await assetSave(db, account, body)
       return await assetRemove(db, account, body.assetId)
     }
-    if (typeof body.action === 'string' && BUDGET_ACTIONS.includes(body.action)) {
-      const account = await signedIn(db, request)
-      if (account instanceof Response) return account
+    if (BUDGET_ACTIONS.includes(action)) {
       if (account.onlyLoan) return reply(403, { error: NOT_LINKED })
-      if (body.action === 'budget') return reply(200, await budgetView(db, account))
+      if (action === 'budget') return reply(200, await budgetView(db, account))
       return await budgetSave(db, account, body)
     }
     return reply(400, { error: 'Unknown action.' })
