@@ -49,6 +49,7 @@ import { MissingFieldsDialog } from '@/components/loanfile/MissingFieldsDialog'
 import { WorkflowPanel } from '@/components/loanfile/WorkflowPanel'
 import { HoldDialog } from '@/components/pipeline/HoldDialog'
 import { StageMenu } from '@/components/pipeline/StageMenu'
+import { EditLostReason } from '@/components/pipeline/LostReasonDialog'
 import { useStageChanger } from '@/components/pipeline/useStageChanger'
 import { MessagesTab } from '@/components/messages/MessagesTab'
 import { NotesTab } from '@/components/profile/NotesTab'
@@ -78,6 +79,7 @@ import { LOAN_TYPE_SHORT, keyFigures, qualifyingScore } from '@/lib/loanfile/met
 import { validateApplication } from '@/lib/loanfile/urla'
 import { buildWorkflow, daysWaiting, milestoneView, OWNER_LABEL } from '@/lib/loanfile/workflow'
 import { fullName } from '@/lib/pipeline/helpers'
+import { parseLostReason } from '@/lib/pipeline/lostReason'
 import { purposeLabel, stageLabel } from '@/lib/pipeline/stages'
 import { pipelineFor, pipelineInfo } from '@/lib/pipeline/pipelines'
 import { applicationSummary } from '@/lib/urla/summary'
@@ -195,6 +197,7 @@ function LoanFileWorkspace({ loan }: { loan: LoanProfile }) {
     })
   const selectedCash = useSelectedCashToClose(loan.details.pricingScenarioId)
   const [navCollapsed, setNavCollapsed] = useState(true)
+  const [editLost, setEditLost] = useState(false)
   const [completing, setCompleting] = useState(false)
   // AI Fill (Connor, 2026-11-19): while its cards land, the 1003 count here ticks down with the section list.
   const fillAnim = useAiFillAnim()
@@ -515,7 +518,14 @@ function LoanFileWorkspace({ loan }: { loan: LoanProfile }) {
         notice={
           loan.stage === 'lost' && loan.lostReason ? (
             <div className="rounded-md border border-destructive/20 bg-destructive/5 px-2.5 py-1 text-xs">
-              <span className="font-medium">Lost:</span> {loan.lostReason}
+              {parseLostReason(loan.lostReason).outcome ? null : <span className="font-medium">Lost: </span>}
+              {loan.lostReason}
+              {!lockedStages.includes('lost') && (
+                <button type="button" className="ml-2 text-primary hover:underline" onClick={() => setEditLost(true)}>
+                  Edit reason
+                </button>
+              )}
+              {editLost && <EditLostReason loanId={loan.id} name={name} reason={loan.lostReason} onClose={() => setEditLost(false)} />}
             </div>
           ) : null
         }

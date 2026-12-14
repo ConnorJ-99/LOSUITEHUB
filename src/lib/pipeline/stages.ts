@@ -63,11 +63,3 @@ const purposeLabels = Object.fromEntries([...PURPOSES, ...LEGACY_PURPOSES].map((
 export const stageLabel = (stage: PipelineStage) => stageLabels[stage]
 export const purposeLabel = (purpose: LoanPurpose) => purposeLabels[purpose]
 
-/** Common reasons offered as one-click chips when marking a loan Lost. */
-export const LOST_REASONS = [
-  'Went with another lender',
-  'Did not qualify',
-  'Stopped responding',
-  'Decided not to buy / refi',
-  'Rate or fees too high',
-] as const

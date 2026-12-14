@@ -1,31 +1,24 @@
 import { useMemo, useState } from 'react'
-import { Link } from 'react-router'
 import { DownloadIcon, FileTextIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from 'cn'
 import { Button } from '@/components/ui/button'
 import { Card, DateInput, EmptyState, Select } from '@/components/shared'
+import { SectionTable } from '@/components/reports/SectionTable'
 import { usePipelineReportData } from '@/lib/api/pipelineReport'
 import { useOrganization } from '@/lib/api/settings'
 import { useAuth } from '@/lib/auth/context'
 import { formatIsoDate, todayIso } from '@/lib/dates'
 import { downloadBlob, downloadText } from '@/lib/download'
-import { formatCurrency, formatPercent } from '@/lib/format'
+import { formatCurrency } from '@/lib/format'
 import { toCsv } from '@/lib/import/csv'
 import { PERIODS, periodRange, type PeriodId } from '@/lib/metrics/business'
-import { pipelineReport, reportCsv, reportSections, type CellKind, type ReportSection } from '@/lib/reports/pipelineReport'
+import { cellText } from '@/lib/reports/cellText'
+import { pipelineReport, reportCsv, reportSections, type ReportSection } from '@/lib/reports/pipelineReport'
 
 const ALL = 'all'
 const LISTS = ['opened', 'closed', 'lost', 'active'] as const
 type ListId = (typeof LISTS)[number]
-
-const cellText = (value: string | number | null, kind: CellKind): string => {
-  if (value === null || value === '') return '—'
-  if (kind === 'date') return formatIsoDate(String(value))
-  if (kind === 'money') return formatCurrency(Number(value))
-  if (kind === 'rate') return formatPercent(Number(value), 3)
-  return String(value)
-}
 
 /**
  * Reports → Pipeline (Connor, 2026-12-14): for a date range and loan officer,
@@ -156,51 +149,6 @@ export function PipelineReportPage() {
           </Card>
         </>
       )}
-    </div>
-  )
-}
-
-/** One section as a table; a borrower's name opens their file. */
-function SectionTable({ section: s, totalRow }: { section: ReportSection; totalRow?: boolean }) {
-  if (!s.rows.length) return <p className="py-2 text-sm text-muted-foreground">{s.empty}</p>
-  const align = (kind: CellKind) => (kind === 'text' || kind === 'date' ? 'text-left' : 'text-right tabular-nums')
-  return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-sm">
-        <thead>
-          <tr className="border-b text-xs text-muted-foreground">
-            {s.columns.map((c) => (
-              <th key={c.label} className={cn('px-2 py-1 font-medium whitespace-nowrap', align(c.kind))}>
-                {c.label}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody className="divide-y">
-          {s.rows.map((row, i) => {
-            const last = totalRow && i === s.rows.length - 1
-            return (
-              <tr key={s.fileIds?.[i] ?? i} className={last ? 'font-semibold' : undefined}>
-                {row.map((cell, j) => {
-                  const c = s.columns[j]
-                  const text = last && cell === null ? '' : cellText(cell, c.kind)
-                  return (
-                    <td key={c.label} className={cn('px-2 py-1', align(c.kind), c.kind !== 'text' && 'whitespace-nowrap')}>
-                      {c.label === 'Borrower' && s.fileIds ? (
-                        <Link to={`/loans/${s.fileIds[i]}`} className="font-medium text-primary hover:underline">
-                          {text}
-                        </Link>
-                      ) : (
-                        text
-                      )}
-                    </td>
-                  )
-                })}
-              </tr>
-            )
-          })}
-        </tbody>
-      </table>
     </div>
   )
 }

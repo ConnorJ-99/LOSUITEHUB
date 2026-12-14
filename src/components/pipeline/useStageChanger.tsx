@@ -2,12 +2,13 @@ import { useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { confirmAction, DateInput, FormGrid, TextArea, ToggleChip, ToggleChipGroup } from '@/components/shared'
+import { confirmAction, DateInput, FormGrid, TextArea } from '@/components/shared'
+import { LostReasonDialog } from '@/components/pipeline/LostReasonDialog'
 import { useGhlOpportunity } from '@/components/messaging/useGhlOpportunity'
 import { db, keys, unwrap } from '@/lib/api/client'
 import { useCloseLoan, useUpdateStage } from '@/lib/api/loans'
 import { todayIso } from '@/lib/dates'
-import { LOST_REASONS, stageLabel, type PipelineStage } from '@/lib/pipeline/stages'
+import { stageLabel, type PipelineStage } from '@/lib/pipeline/stages'
 import { milestoneForStage } from '@/lib/messaging/updates'
 import { offerMilestoneUpdate } from '@/components/messaging/fileTextRequests'
 import { LenderNumberDialog } from '@/components/loanfile/LoanNumberChips'
@@ -26,7 +27,8 @@ interface Pending {
 
 /**
  * Shared stage-change logic for the board, list and record page. Moving to
- * Lost first asks for a reason (the database requires one). Moving to Closed
+ * Lost first asks whether it was withdrawn, denied or lost, with the reasons
+ * and details (the database requires a reason). Moving to Closed
  * first asks for the Closed on and Funded on dates (production counts on the
  * funding date), saved with the stage in one step; then the borrower's GHL
  * opportunity moves to Closed / Recently Closed, once, on the stage change
@@ -42,7 +44,6 @@ export function useStageChanger() {
   const [pendingLost, setPendingLost] = useState<Pending | null>(null)
   // Nurture asks for the readiness obstacles first (Connor, 2026-11-16): the same window as the header's Move to Nurture.
   const [pendingNurture, setPendingNurture] = useState<NurtureTarget | null>(null)
-  const [reason, setReason] = useState('')
   const [pendingClosed, setPendingClosed] = useState<Pending | null>(null)
   const [closedOn, setClosedOn] = useState<string | null>(null)
   const [fundedOn, setFundedOn] = useState<string | null>(null)
@@ -105,7 +106,6 @@ export function useStageChanger() {
       return
     }
     if (stage === 'lost') {
-      setReason('')
       setPendingLost({ loanId: loan.id, borrowerName: loan.borrowerName })
       return
     }
@@ -127,12 +127,6 @@ export function useStageChanger() {
       return
     }
     save(loan.id, stage)
-  }
-
-  const confirmLost = () => {
-    if (!pendingLost || !reason.trim()) return
-    save(pendingLost.loanId, 'lost', reason.trim())
-    setPendingLost(null)
   }
 
   const fundedBeforeClosed = !!closedOn && !!fundedOn && fundedOn < closedOn
@@ -174,28 +168,18 @@ export function useStageChanger() {
           }}
         />
       )}
-      <Dialog open={pendingLost !== null} onOpenChange={(open) => !open && setPendingLost(null)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Mark as Lost</DialogTitle>
-            <DialogDescription>Why didn't {pendingLost?.borrowerName ?? 'this loan'} move forward?</DialogDescription>
-          </DialogHeader>
-          <ToggleChipGroup>
-            {LOST_REASONS.map((r) => (
-              <ToggleChip key={r} label={r} pressed={reason === r} onChange={(pressed) => setReason(pressed ? r : '')} />
-            ))}
-          </ToggleChipGroup>
-          <TextArea label="Reason" value={reason} onChange={setReason} required rows={3} />
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setPendingLost(null)}>
-              Cancel
-            </Button>
-            <Button onClick={confirmLost} disabled={!reason.trim()}>
-              Mark as Lost
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {pendingLost && (
+        <LostReasonDialog
+          title="Mark as Lost"
+          confirmLabel="Mark as Lost"
+          name={pendingLost.borrowerName}
+          onClose={() => setPendingLost(null)}
+          onSave={(reason) => {
+            save(pendingLost.loanId, 'lost', reason)
+            setPendingLost(null)
+          }}
+        />
+      )}
       <Dialog open={pendingClosed !== null} onOpenChange={(open) => !open && !closeLoan.isPending && setPendingClosed(null)}>
         <DialogContent>
           <DialogHeader>

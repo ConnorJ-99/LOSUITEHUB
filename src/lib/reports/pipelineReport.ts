@@ -5,6 +5,7 @@
 // same sections (reportSections). Pure, tested.
 
 import { productionDate } from '@/lib/closed/production'
+import { lostReasonHeading } from '@/lib/pipeline/lostReason'
 import { purposeLabel, stageLabel, STAGES, type LoanPurpose, type PipelineStage } from '@/lib/pipeline/stages'
 
 export interface ReportFile {
@@ -124,8 +125,9 @@ export function pipelineReport(files: ReportFile[], moves: StageMove[], filters:
 
   const reasons = new Map<string, { reason: string; files: ReportFile[] }>()
   for (const l of lost) {
-    const key = l.reason.toLowerCase()
-    const group = reasons.get(key) ?? { reason: l.reason, files: [] }
+    const heading = lostReasonHeading(l.reason)
+    const key = heading.toLowerCase()
+    const group = reasons.get(key) ?? { reason: heading, files: [] }
     group.files.push(l.file)
     reasons.set(key, group)
   }
@@ -163,7 +165,7 @@ export function pipelineReport(files: ReportFile[], moves: StageMove[], filters:
 export type CellKind = 'text' | 'date' | 'money' | 'rate' | 'number'
 
 export interface ReportSection {
-  id: 'stages' | 'reasons' | 'opened' | 'closed' | 'lost' | 'active'
+  id: string
   title: string
   /** What's counted, in plain words. */
   note: string

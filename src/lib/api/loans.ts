@@ -383,6 +383,12 @@ export async function updateStage({ loanId, stage, lostReason }: StageChange): P
   if (rows.length === 0) throw new Error('You do not have permission to change this loan.')
 }
 
+/** Corrects the reason on a file that is already Lost; nothing else changes. */
+export async function updateLostReason(loanId: string, reason: string): Promise<void> {
+  const rows = unwrap<{ id: string }[]>(await db().from('loans').update({ lost_reason: reason }).eq('id', loanId).eq('stage', 'lost').select('id'))
+  if (rows.length === 0) throw new Error("This file isn't Lost any more, or you do not have permission to change it.")
+}
+
 export function useUpdateStage() {
   const queryClient = useQueryClient()
   return useMutation({

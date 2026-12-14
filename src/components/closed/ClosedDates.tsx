@@ -5,14 +5,15 @@ import { DateInput, FormGrid, Input } from '@/components/shared'
 import { useLoanChanges, useSetLoanDates } from '@/lib/api/loans'
 import { formatIsoDate } from '@/lib/dates'
 import { formatCurrency } from '@/lib/format'
+import { CHANGE_FIELDS, changeValue } from '@/lib/reports/audit'
 
-const FIELD: Record<string, string> = { closing_date: 'Closed on', funding_date: 'Funded on', revenue_type: 'Revenue type', revenue_value: 'Revenue', assigned_lo_id: 'Loan officer' }
+const FIELD: Record<string, string> = { ...CHANGE_FIELDS, closing_date: 'Closed on', funding_date: 'Funded on' }
 const shown = (field: string, v: string | null) => {
   if (v == null) return 'blank'
   if (field.endsWith('_date')) return formatIsoDate(v)
   if (field === 'revenue_value') return formatCurrency(Number(v))
   if (field === 'assigned_lo_id') return 'changed'
-  return v
+  return changeValue(field, v) ?? 'blank'
 }
 
 /**

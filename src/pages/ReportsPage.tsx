@@ -1,20 +1,21 @@
 import { Link, useSearchParams } from 'react-router'
 import { cn } from 'cn'
 import { useAuth } from '@/lib/auth/context'
+import { AuditReportPage } from '@/pages/AuditReportPage'
 import { BusinessMetricsPage } from '@/pages/BusinessMetricsPage'
 import { ClosedRegisterPage } from '@/pages/ClosedRegisterPage'
 import { PipelineReportPage } from '@/pages/PipelineReportPage'
 
 /**
  * Reports (Connor, 2026-12-13): the pipeline report, production (owners and
- * admins) and the closed loan register. They show what the login can see. The
- * Audit report joins them in a later step.
+ * admins), the closed loan register and the audit report. They show what the
+ * login can see.
  */
 export function ReportsPage() {
   const { state } = useAuth()
   const [params] = useSearchParams()
   const manager = state.status === 'signedIn' && (state.user.role === 'owner' || state.user.role === 'admin')
-  const tabs = [{ id: 'pipeline', label: 'Pipeline' }, ...(manager ? [{ id: 'production', label: 'Production' }] : []), { id: 'register', label: 'Closed loan register' }]
+  const tabs = [{ id: 'pipeline', label: 'Pipeline' }, ...(manager ? [{ id: 'production', label: 'Production' }] : []), { id: 'register', label: 'Closed loan register' }, { id: 'audit', label: 'Audit' }]
   const tab = tabs.find((t) => t.id === params.get('tab'))?.id ?? tabs[0].id
   return (
     <>
@@ -31,7 +32,7 @@ export function ReportsPage() {
           </Link>
         ))}
       </nav>
-      {tab === 'pipeline' ? <PipelineReportPage /> : tab === 'production' ? <BusinessMetricsPage /> : <ClosedRegisterPage />}
+      {tab === 'pipeline' ? <PipelineReportPage /> : tab === 'production' ? <BusinessMetricsPage /> : tab === 'audit' ? <AuditReportPage /> : <ClosedRegisterPage />}
     </>
   )
 }

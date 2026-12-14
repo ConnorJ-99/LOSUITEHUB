@@ -94,6 +94,12 @@ describe('lost files', () => {
       { reason: 'Rate or fees too high', count: 1, amount: 300_000 },
     ])
   })
+  it('groups detailed reasons without their details', () => {
+    const files = [lost('a', 'Denied: Credit history - score fell to 540'), lost('b', 'Denied: Credit history - two late mortgages')]
+    const r = pipelineReport(files, files.map((f) => move(f.id, 'lost', '2026-11-05')), nov, TODAY)
+    expect(r.reasons).toEqual([{ reason: 'Denied: Credit history', count: 2, amount: 600_000 }])
+    expect(r.lost.map((l) => l.reason)).toContain('Denied: Credit history - score fell to 540')
+  })
   it('leaves out a file reopened in the range, and keeps one reopened after it', () => {
     const f = file('a', { stage: 'contacted' })
     const back = (day: string) => [move('a', 'lost', '2026-11-05', 'Stopped responding'), move('a', 'contacted', day)]
