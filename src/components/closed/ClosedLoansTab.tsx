@@ -153,7 +153,7 @@ export function ClosedLoansTab() {
           <SlidersHorizontalIcon />
           More filters{moreCount ? ` (${moreCount})` : ''}
         </Button>
-        <Button variant="outline" className="ml-auto" onClick={() => navigate('/closed-register')} title="Production, revenue and comp by funding date">
+        <Button variant="outline" className="ml-auto" onClick={() => navigate('/reports?tab=register')} title="Production, revenue and comp by funding date">
           <TableIcon />
           Closed loan register
         </Button>

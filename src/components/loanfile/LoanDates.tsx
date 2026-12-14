@@ -16,6 +16,7 @@ import { achievements, dateProblem, daysBetween, deadlines, highlights, isLoanDa
 import type { Milestone, Workflow } from '@/lib/loanfile/workflow'
 import { milestoneForStep } from '@/lib/messaging/updates'
 import { stageLabel } from '@/lib/pipeline/stages'
+import { FEATURES } from '@/lib/features'
 
 type File = { milestones: { milestone: Milestone; reachedOn: string }[] }
 
@@ -160,7 +161,7 @@ function AchievementRow({ a, loan, file, today, onMarkClosed }: { a: Achievement
           const m = milestoneForStep(a.step.name)
           const now = !!m && daysBetween(on, today) <= 1
           if (now) void offerMilestoneUpdate(loan.id, m)
-          toast.success(`${a.label}!`, now ? undefined : { action: { label: 'Send an update', onClick: () => void offerMilestoneUpdate(loan.id, m ?? 'other') } })
+          toast.success(`${a.label}!`, now || !FEATURES.messageDrafts ? undefined : { action: { label: 'Send an update', onClick: () => void offerMilestoneUpdate(loan.id, m ?? 'other') } })
         },
         onError: (e) => toast.error(e.message),
       },

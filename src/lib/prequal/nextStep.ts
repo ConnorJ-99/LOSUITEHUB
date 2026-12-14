@@ -42,7 +42,7 @@ export function nextStep(r: Readiness, stage: string): NextStep | null {
       return { action: 'pull_credit', title: 'Pull credit', detail: "Pull credit, then mark the Workflow's \"Pull credit\" step done. Request documents at the same time." }
     }
     if (r.reasons.every((x) => x.missing === 'documents')) {
-      return { action: 'request_documents', title: 'Follow up on documents', detail: 'The documents above were asked for and haven\'t come in yet. Mark them received on the Documents tab as they arrive.' }
+      return { action: 'request_documents', title: 'Follow up on documents', detail: 'The documents above were asked for and haven\'t come in yet. Mark them received under Conditions as they arrive.' }
     }
     return { action: 'request_documents', title: 'Request documents', detail: 'Ask for the documents below, then do the income worksheets as they come in.' }
   }

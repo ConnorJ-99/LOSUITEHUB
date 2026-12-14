@@ -24,7 +24,7 @@ interface ActionRow {
 
 const ACTION_SELECT = 'id, loan_id, kind, title, payload, sources, confidence, status, due_on, ai_run_id, created_at, decided_at, source_key, source'
 // A switched-off feature's drafts stay saved but aren't listed (LOS cleanup, 2026-12-10).
-const shown = (r: ActionRow) => !hiddenDraft({ sourceKey: r.source_key, source: r.source, title: r.title })
+const shown = (r: ActionRow) => !hiddenDraft({ sourceKey: r.source_key, source: r.source, title: r.title, kind: r.kind })
 
 const toAction = (r: ActionRow): ActionItem => ({
   id: r.id,

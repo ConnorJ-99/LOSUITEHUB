@@ -96,7 +96,7 @@ export function CreditHistorySection({ loan, app }: { loan: LoanProfile; app: Ap
               pressed={loan.details.crossCollateral}
               onChange={(on) => saveDetail({ crossCollateral: on }, on ? 'Cross-collateral on' : 'Cross-collateral off')}
             />
-            <p className="mt-1.5 text-xs text-muted-foreground">{loan.details.crossCollateral ? 'Several properties secure this loan. Pick the other homes on the Properties tab with "Use as collateral".' : 'Several properties secure one loan, so their full value counts.'}</p>
+            <p className="mt-1.5 text-xs text-muted-foreground">{loan.details.crossCollateral ? 'Several properties secure this loan. Pick the other homes under Loan info & dates → Property with "Use as collateral".' : 'Several properties secure one loan, so their full value counts.'}</p>
           </div>
         )}
       </FormGrid>

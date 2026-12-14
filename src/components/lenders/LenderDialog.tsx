@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { FormGrid, Input, Select, TextArea, confirmAction } from '@/components/shared'
 import { useDeleteLender, useSaveLender, type LenderClauseFields, type LenderDetails, type LenderDraft } from '@/lib/api/lenders'
 import { LENDER_CHANNELS, LENDER_STATUSES } from '@/lib/products/taxonomy'
+import { FEATURES } from '@/lib/features'
 
 const options = <T extends string>(l: { values: T[]; label: Record<T, string> }) => l.values.map((v) => ({ value: v, label: l.label[v] }))
 
@@ -51,7 +52,7 @@ export function LenderDialog({ initial, onClose, onSaved }: { initial: LenderDra
           <Input label="AE phone" type="tel" value={l.aePhone ?? ''} onChange={text('aePhone')} />
           <Input label="AE email" type="email" value={l.aeEmail ?? ''} onChange={text('aeEmail')} />
           {l.details && <Input label="AE covers" value={l.details.aeCovers ?? ''} onChange={detail('aeCovers')} span={4} hint="States or products this AE handles" />}
-          <Input label="Portal URL" value={l.portalUrl ?? ''} onChange={text('portalUrl')} span={2} placeholder="https://" hint="Shown on Quick Links" error={portalProblem ?? undefined} />
+          <Input label="Portal URL" value={l.portalUrl ?? ''} onChange={text('portalUrl')} span={2} placeholder="https://" hint={FEATURES.quickLinks ? 'Shown on Quick Links' : undefined} error={portalProblem ?? undefined} />
           {l.details && (
             <>
               <Input label="Portal username" value={l.details.portalUsername ?? ''} onChange={detail('portalUsername')} hint="Never a password" />
@@ -81,7 +82,7 @@ export function LenderDialog({ initial, onClose, onSaved }: { initial: LenderDra
           )}
           <TextArea label="Notes" value={l.notes ?? ''} onChange={text('notes')} rows={2} span={2} />
           <LogoField name={l.name} value={l.logoPath} onChange={set('logoPath')} onUploaded={(p) => setUploaded((u) => [...u, p])} organizationId={orgId} siteUrl={l.portalUrl} />
-          {l.showInQuickLinks !== undefined && (
+          {FEATURES.quickLinks && l.showInQuickLinks !== undefined && (
             <label className="flex items-center gap-2 text-sm sm:col-span-2 lg:col-span-4">
               <input type="checkbox" className="size-4 accent-primary" checked={l.showInQuickLinks} onChange={(e) => set('showInQuickLinks')(e.target.checked)} />
               Show on Quick Links

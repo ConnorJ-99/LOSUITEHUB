@@ -1,6 +1,7 @@
 import { useRef } from 'react'
 import { FEATURES } from '@/lib/features'
-import { ImageIcon, UploadIcon } from 'lucide-react'
+import { Link } from 'react-router'
+import { BuildingIcon, ImageIcon, UploadIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Card, confirmAction, CurrencyInput, FormGrid, Input, PageHeader } from '@/components/shared'
@@ -158,7 +159,7 @@ function CompanyCard({ org, canEdit, userId }: { org: Organization; canEdit: boo
           span={4}
           placeholder="https://yourcompany.myarive.com"
           error={ariveLoginProblem(form.ariveLoginUrl) ?? undefined}
-          hint="Your company's Arive sign-in page (it ends in .myarive.com). The Arive tile on Quick Links opens it."
+          hint="Your company's Arive sign-in page (it ends in .myarive.com)."
         />
         <CurrencyInput label="Conforming loan limit" value={form.conformingLoanLimit ?? null} onChange={(v) => set('conformingLoanLimit')(v)} readOnly={!canEdit} span={2} hint="Your main county, one unit. Max Approval on the Prequal tab stops conventional loans here. Blank = no check." />
         <CurrencyInput label="FHA loan limit" value={form.fhaLoanLimit ?? null} onChange={(v) => set('fhaLoanLimit')(v)} readOnly={!canEdit} span={2} hint="Your main county, one unit (HUD's FHA limits lookup). Blank = no check." />
@@ -215,7 +216,17 @@ export function SettingsPage() {
 
   return (
     <>
-      <PageHeader title="Settings" />
+      <PageHeader
+        title="Settings"
+        action={
+          <Button variant="outline" asChild>
+            <Link to="/admin/lenders">
+              <BuildingIcon />
+              Lenders
+            </Link>
+          </Button>
+        }
+      />
       <div className="space-y-4">
         {profile.data && me?.organizationId && <MyProfileCard key={JSON.stringify(profile.data)} profile={profile.data} organizationId={me.organizationId} />}
         {org.data && me && <CompanyCard key={JSON.stringify(org.data)} org={org.data} canEdit={canEditCompany} userId={me.id} />}
@@ -228,9 +239,9 @@ export function SettingsPage() {
         {FEATURES.clientDrafts && <LeadFollowupsCard canEdit={canEditCompany} />}
         {FEATURES.nurtureAutomation && <NurtureFollowupsCard canEdit={canEditCompany} />}
         {FEATURES.reviewRequests && <ReviewsCard canEdit={canEditCompany} />}
-        <PortalSettingsCard canEdit={canEditCompany} organizationId={me?.organizationId ?? null} />
-        <HomeValueIndexCard canEdit={canEditCompany} />
-        <MyHomeSettingsCard canEdit={canEditCompany} />
+        {FEATURES.uploadLinks && <PortalSettingsCard canEdit={canEditCompany} organizationId={me?.organizationId ?? null} />}
+        {FEATURES.myHome && <HomeValueIndexCard canEdit={canEditCompany} />}
+        {FEATURES.myHome && <MyHomeSettingsCard canEdit={canEditCompany} />}
         {FEATURES.refiWatch && <RefiScenariosCard canEdit={canEditCompany} />}
         {me && <TeamCard me={me} />}
         {FEATURES.ghl && canEditCompany && <GhlCard members={members.data ?? []} />}

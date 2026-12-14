@@ -1,11 +1,11 @@
 import {
-  BuildingIcon,
   ChartColumnIcon,
   CalculatorIcon,
   ExternalLinkIcon,
   FileTextIcon,
   HandshakeIcon,
   KanbanIcon,
+  LandmarkIcon,
   InboxIcon,
   MessagesSquareIcon,
   SearchIcon,
@@ -31,31 +31,26 @@ export interface NavSection {
   items: NavItem[]
 }
 
+// Loan file management (Connor, 2026-12-13): the Pipeline is home; hidden pages come back with their switch.
 export const navSections: NavSection[] = [
   {
     items: [
-      { to: '/', label: 'Today', icon: InboxIcon },
+      ...(FEATURES.today ? [{ to: '/', label: 'Today', icon: InboxIcon }] : []),
       ...(FEATURES.inbox ? [{ to: '/inbox', label: 'Inbox', icon: MessagesSquareIcon, unreadBadge: true }] : []),
       ...(FEATURES.assistant ? [{ to: '/assistant', label: 'Assistant', icon: SparklesIcon }] : []),
       { to: '/pipeline', label: 'Pipeline', icon: KanbanIcon },
-      { to: '/contacts', label: 'Contacts', icon: UsersIcon },
-      { to: '/partners', label: 'Partner center', icon: HandshakeIcon },
+      ...(FEATURES.contactsList ? [{ to: '/contacts', label: 'Contacts', icon: UsersIcon }] : []),
+      ...(FEATURES.partnerCenter ? [{ to: '/partners', label: 'Partner center', icon: HandshakeIcon }] : []),
       ...(FEATURES.pages ? [{ to: '/pages', label: 'Pages', icon: FileTextIcon }] : []),
-      { to: '/quick-quote', label: 'Quick Quote', icon: CalculatorIcon },
+      { to: '/estimates', label: 'Estimates', icon: CalculatorIcon },
+      { to: '/closed-loans', label: 'Closed loans', icon: LandmarkIcon },
+      { to: '/reports', label: 'Reports', icon: ChartColumnIcon },
       { to: '/product-search', label: 'Product Search', icon: SearchIcon },
-      { to: '/quick-links', label: 'Quick Links', icon: ExternalLinkIcon },
+      ...(FEATURES.quickLinks ? [{ to: '/quick-links', label: 'Quick Links', icon: ExternalLinkIcon }] : []),
     ],
   },
   {
+    // Lenders opens from Settings. Dev pages are off the sidebar (2026-12-10); /dev/components and /dev/loan-file still open if typed.
     items: [{ to: '/settings', label: 'Settings', icon: SettingsIcon }],
-  },
-  {
-    label: 'Admin',
-    adminOnly: true,
-    items: [
-      { to: '/admin/metrics', label: 'Business metrics', icon: ChartColumnIcon },
-      { to: '/admin/lenders', label: 'Lenders', icon: BuildingIcon },
-      // Dev pages: off the sidebar (LOS cleanup, 2026-12-10); /dev/components and /dev/loan-file still open if typed.
-    ],
   },
 ]

@@ -6,6 +6,7 @@ import { EditDialog } from '@/components/urla/parts'
 import type { TeamMemberRecord, TeamRole } from '@/lib/api/loanfile'
 import { usePartners } from '@/lib/api/partners'
 import { looksLikeEmail, matchPartner, partnerKindForRole } from '@/lib/partners/match'
+import { FEATURES } from '@/lib/features'
 
 export interface TeamMemberSave {
   name: string
@@ -58,11 +59,11 @@ export function TeamMemberDialog({
 
   let hint: React.ReactNode = null
   if (kind) {
-    if (picked) hint = <>Linked to the saved partner {picked.name}. Change their details in the <Link to="/partners" className="text-primary underline-offset-2 hover:underline">Partner center</Link>.</>
+    if (picked) hint = !FEATURES.partnerCenter ? `Linked to the saved partner ${picked.name}.` : <>Linked to the saved partner {picked.name}. Change their details in the <Link to="/partners" className="text-primary underline-offset-2 hover:underline">Partner center</Link>.</>
     else if (match.by === 'email' || match.by === 'phone') hint = `Same ${match.by} as the saved partner ${match.partner.name}: they'll be linked, and the file shows their details.`
     else if (match.by === 'shared_phone') hint = `${match.partners.length} saved partners share this phone. Pick one above, or add an email.`
-    else if (match.by === 'none') hint = "They'll be added to the Partner center."
-    else hint = 'Add an email or phone to save them in the Partner center (people are matched by email or phone, never by name).'
+    else if (match.by === 'none') hint = "They'll be saved as a partner, to pick on other files."
+    else hint = 'Add an email or phone to save them as a partner (people are matched by email or phone, never by name).'
   }
 
   return (

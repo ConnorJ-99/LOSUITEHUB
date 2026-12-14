@@ -39,7 +39,7 @@ describe('call note review', () => {
     expect(row('i3')).toMatchObject({ label: 'Job (update)', matchKey: 'job-1', note: 'Notes say 6 years; add the start date (pencil) so readiness can count it.' })
     expect(row('i4')).toMatchObject({ label: 'Debt (update)', matchKey: 'debt-1', currentLabel: 'Ford Credit: $550/mo' })
     expect(row('i5')).toMatchObject({ label: 'Debt (new)', proposedLabel: 'Chase card: $85/mo, owes $2,400, paid off at closing' })
-    expect(row('i7')).toMatchObject({ destination: 'form', matchKey: 'home-1', note: 'Notes say they owe $282,000; check the mortgage on the Properties tab.' })
+    expect(row('i7')).toMatchObject({ destination: 'form', matchKey: 'home-1', note: 'Notes say they owe $282,000; check the mortgage under Loan info & dates → Property.' })
     expect(row('i8')).toMatchObject({ destination: 'saved', proposedLabel: 'Late payment (30 days), Jan 1, 2024' })
     expect(row('i9')).toMatchObject({ destination: 'saved', proposedLabel: 'Bank statements' })
   })
@@ -80,7 +80,7 @@ describe('call note review', () => {
   it('refinance files skip the purchase price; unknown homes wait for the Properties tab', () => {
     const r = buildNoteReview([...items, item({ kind: 'home', address: '55 Oak Ave', value: 300000, owed: null, plan: 'rent', monthlyRent: 2100 })], draft, { ...file, isPurchase: false }, {})
     expect(r.find((x) => x.item.kind === 'purchase_price')).toMatchObject({ destination: 'not_applied', note: 'This file is a refinance.' })
-    expect(r.at(-1)).toMatchObject({ destination: 'not_applied', note: 'Add 55 Oak Ave on the Properties tab first.' })
+    expect(r.at(-1)).toMatchObject({ destination: 'not_applied', note: 'Add 55 Oak Ave under Loan info & dates → Property first.' })
   })
 })
 

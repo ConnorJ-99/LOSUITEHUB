@@ -24,6 +24,7 @@ import { EstimateEditor, type SaveState } from './EstimateEditor'
 import { SavedEstimates, StatusBadge } from './SavedEstimates'
 import { SelectDialog } from './SelectDialog'
 import { ShareEstimatesDialog } from './ShareEstimatesDialog'
+import { FEATURES } from '@/lib/features'
 import { SharedEstimatesCard } from './SharedEstimatesCard'
 import { draftOf, useEstimateData } from './useEstimateData'
 import { useSelectEstimate } from './useSelectEstimate'
@@ -159,7 +160,7 @@ export function EstimatesTab({ loan }: { loan: LoanProfile }) {
           <span className="hidden 2xl:inline">Change for all</span>
         </Button>
       )}
-      {!readOnly && (
+      {FEATURES.estimateShares && !readOnly && (
         <Button size="xs" variant="outline" onClick={() => setSharing(true)} disabled={active.length < 1}>
           <Share2Icon />
           {checkedList.length ? `Share selected (${checkedList.length})` : 'Share…'}
@@ -327,10 +328,10 @@ export function EstimatesTab({ loan }: { loan: LoanProfile }) {
       ) : (
         <div className="min-h-0 space-y-3 xl:flex-1 xl:overflow-y-auto">
           {body}
-          {view !== 'build' && view !== 'match' && <SharedEstimatesCard loanId={loan.id} readOnly={readOnly} />}
+          {FEATURES.estimateShares && view !== 'build' && view !== 'match' && <SharedEstimatesCard loanId={loan.id} readOnly={readOnly} />}
         </div>
       )}
-      {view === 'estimate' && open && <SharedEstimatesCard loanId={loan.id} readOnly={readOnly} folded />}
+      {FEATURES.estimateShares && view === 'estimate' && open && <SharedEstimatesCard loanId={loan.id} readOnly={readOnly} folded />}
       <SendSavedPdf loan={loan} docId={pdf.sendingId} onClose={pdf.closeSend} />
       {selecting && <SelectDialog estimate={selecting} current={selectedEstimate} isPurchase={isPurchase} onSelect={selectEstimate} onClose={() => setSelecting(null)} />}
       {renaming && <RenameDialog estimate={renaming} onSave={(name) => run(() => updateEstimate(renaming.id, { name }), 'Renamed')} onClose={() => setRenaming(null)} />}

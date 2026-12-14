@@ -75,7 +75,7 @@ export function useStageChanger() {
     const role = await db().rpc('file_role', { loan: loan.id })
     // An LO Assistant only asks the loan officer to move the file (Connor, 2026-11-17); the database refuses a move too.
     if (!role.error && role.data === 'loa') {
-      if (!(await confirmAction(`Ask the loan officer to move ${loan.borrowerName} to ${stageLabel(stage)}? They get it on their Today page and decide.`, { confirmLabel: 'Request stage change' }))) return
+      if (!(await confirmAction(`Ask the loan officer to move ${loan.borrowerName} to ${stageLabel(stage)}? They get a notification and decide from the file or their Pipeline Tasks.`, { confirmLabel: 'Request stage change' }))) return
       const r = await db().rpc('request_stage_change', { p_loan_id: loan.id, p_stage: stage, p_note: null })
       if (r.error) toast.error(r.error.message)
       else toast.success(`Asked the loan officer to move ${loan.borrowerName} to ${stageLabel(stage)}`)

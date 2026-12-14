@@ -89,13 +89,13 @@ import { canProcess } from '@/lib/team/secondaryRoles'
 
 const SECTIONS = ['overview', 'loaninfo', 'prequal', '1003', 'income', 'contract', 'estimates', 'documents', 'notes', 'messages', 'properties', 'letters', 'loans', 'conditions', 'myhome'] as const
 type Section = (typeof SECTIONS)[number]
-// The Messages tab is off with the Inbox (LOS cleanup, 2026-12-10); ?tab=messages opens the Overview.
-const withMessages = (ids: Section[]) => (FEATURES.inbox ? ids : ids.filter((id) => id !== 'messages'))
-const READY: Section[] = withMessages(['overview', 'loaninfo', '1003', 'income', 'contract', 'estimates', 'documents', 'notes', 'messages', 'properties', 'letters', 'loans', 'conditions', 'myhome'])
-/** A closed file's profile: the closed loan (Overview), its 1003, the home, documents, notes and messages. */
+// Messages is off with the Inbox (2026-12-10) and MyHome with its switch (2026-12-13); their old ?tab= links open the Overview.
+const switchedOn = (ids: Section[]) => ids.filter((id) => (id !== 'messages' || FEATURES.inbox) && (id !== 'myhome' || FEATURES.myHome))
+const READY: Section[] = switchedOn(['overview', 'loaninfo', '1003', 'income', 'contract', 'estimates', 'documents', 'notes', 'messages', 'properties', 'letters', 'loans', 'conditions', 'myhome'])
 // A file in Nurture shows the nurture view and no lender, pricing, estimate or closing tabs (Connor, 2026-11-16).
-const NURTURE_SECTIONS: Section[] = withMessages(['overview', 'myhome', '1003', 'documents', 'notes', 'messages', 'properties'])
-const CLOSED_SECTIONS: Section[] = withMessages(['overview', 'myhome', 'loans', '1003', 'properties', 'estimates', 'documents', 'notes', 'messages'])
+const NURTURE_SECTIONS: Section[] = switchedOn(['overview', 'myhome', '1003', 'documents', 'notes', 'messages', 'properties'])
+/** A closed file drops Contract, Conditions and Letters (Connor, 2026-12-13); Documents is its Files tab. */
+const CLOSED_SECTIONS: Section[] = switchedOn(['overview', 'myhome', 'loaninfo', '1003', 'income', 'estimates', 'documents', 'loans', 'notes', 'messages'])
 
 /** Team roles shown in the header, in order. The loan officer is the file's Assigned LO. */
 const TEAM: { role: TeamRole | 'loan_officer'; label: string; group: string; purchaseOnly?: boolean; company?: boolean }[] = [
@@ -196,7 +196,9 @@ function LoanFileWorkspace({ loan }: { loan: LoanProfile }) {
   const tab = searchParams.get('tab')
   // Conditions and Documents are one tab (Connor, 2026-11-13); old ?tab=conditions links open it at the conditions.
   // The Prequal tab is part of the 1003 now (Connor, 2026-11-16), so old ?tab=prequal links open the 1003.
-  const param = (tab === 'fees' || tab === 'loan' ? 'estimates' : tab === 'conditions' ? 'documents' : tab === 'prequal' ? '1003' : tab) as Section | null
+  // The home is a part of Loan info & dates (Connor, 2026-12-13), so ?tab=properties opens it there; Nurture keeps its own tab.
+  const toProperty = tab === 'properties' && loan.stage !== 'nurture'
+  const param = (toProperty ? 'loaninfo' : tab === 'fees' || tab === 'loan' ? 'estimates' : tab === 'conditions' ? 'documents' : tab === 'prequal' ? '1003' : tab) as Section | null
   const toConditions = tab === 'conditions'
   const closedFile = loan.stage === 'closed'
   const nurtureFile = loan.stage === 'nurture'
@@ -274,27 +276,27 @@ function LoanFileWorkspace({ loan }: { loan: LoanProfile }) {
 
   const allNav: FileNavItem[] = [
     { id: 'overview', label: 'Overview', icon: WorkflowIcon },
-    // The loan's details, dates and contacts (Connor, 2026-11-24; were the bottom of Overview). Open files only.
-    ...(!closedFile && !nurtureFile ? [{ id: 'loaninfo', label: 'Loan info', icon: ClipboardListIcon }] : []),
+    // Everything about the loan on one screen: details, key dates, the home, title and insurance.
+    ...(!nurtureFile ? [{ id: 'loaninfo', label: 'Loan info & dates', icon: ClipboardListIcon }] : []),
     { id: '1003', label: '1003', icon: FileTextIcon, marker: validation ? (missing1003 ? { type: 'count', value: missing1003 } : { type: 'complete' }) : undefined },
     // The Income tab is put away for now (FEATURES.incomeReview); ?tab=income still opens it.
     ...(FEATURES.incomeReview ? [{ id: 'income', label: 'Income', icon: CalculatorIcon }] : []),
     ...(isPurchase ? [{ id: 'contract', label: 'Contract', icon: FileSignatureIcon }] : []),
     { id: 'estimates', label: 'Scenarios & Estimate', icon: ReceiptIcon },
-    { id: 'documents', label: closedFile ? 'Documents' : 'Docs & Conditions', icon: FolderIcon, marker: closedFile ? undefined : loan.conditions.total && loan.conditions.cleared < loan.conditions.total ? { type: 'count', value: loan.conditions.total - loan.conditions.cleared } : loan.conditions.total ? { type: 'complete' } : undefined },
+    { id: 'documents', label: closedFile ? 'Files' : 'Conditions', icon: FolderIcon, marker: closedFile ? undefined : loan.conditions.total && loan.conditions.cleared < loan.conditions.total ? { type: 'count', value: loan.conditions.total - loan.conditions.cleared } : loan.conditions.total ? { type: 'complete' } : undefined },
+    ...(isPurchase ? [{ id: 'letters', label: 'Letters', icon: MailIcon }] : []),
     { id: 'notes', label: 'Notes', icon: NotebookPenIcon },
     ...(FEATURES.inbox ? [{ id: 'messages', label: 'Messages', icon: MessagesSquareIcon, marker: unread ? { type: 'count' as const, value: unread } : undefined }] : []),
-    { id: 'properties', label: 'Properties', icon: HomeIcon },
-    ...(isPurchase ? [{ id: 'letters', label: 'Letters', icon: MailIcon }] : []),
+    ...(nurtureFile ? [{ id: 'properties', label: 'Properties', icon: HomeIcon }] : []),
     // The primary borrower's MyHome: account, asks, reported payments and (nurture) goals.
-    { id: 'myhome', label: 'MyHome', icon: SmartphoneIcon },
+    ...(FEATURES.myHome ? [{ id: 'myhome', label: 'MyHome', icon: SmartphoneIcon }] : []),
     // Closed files only: every loan this person is on.
     ...(closedFile ? [{ id: 'loans', label: 'Loans', icon: LayersIcon }] : []),
   ]
   const nav = closedFile
-    ? CLOSED_SECTIONS.map((id) => allNav.find((n) => n.id === id)!).map((n) => (n.id === 'properties' ? { ...n, label: 'Property' } : n.id === 'messages' ? n : { ...n, marker: undefined }))
+    ? CLOSED_SECTIONS.map((id) => allNav.find((n) => n.id === id)!).map((n) => (n.id === 'messages' ? n : { ...n, marker: undefined }))
     : nurtureFile
-      ? NURTURE_SECTIONS.map((id) => allNav.find((n) => n.id === id)!).map((n) => (n.id === 'overview' ? { ...n, label: 'Nurture' } : n.id === 'documents' ? { ...n, label: 'Documents', marker: undefined } : n))
+      ? NURTURE_SECTIONS.map((id) => allNav.find((n) => n.id === id)!).map((n) => (n.id === 'overview' ? { ...n, label: 'Nurture' } : n.id === 'documents' ? { ...n, marker: undefined } : n))
       : allNav
 
   // The compact header: status chip, key figures (each opens its tab), Change status and Delete.
@@ -375,7 +377,7 @@ function LoanFileWorkspace({ loan }: { loan: LoanProfile }) {
     <div className={cn('file-page', oneScreen && 'xl:-mb-3 xl:flex xl:h-svh xl:min-h-[600px] xl:flex-col xl:pb-2')}>
       <CompactHeader
         borrowerName={name}
-        backTo={closedFile ? '/contacts?tab=closed' : home ? `/pipeline/${home}` : '/pipeline'}
+        backTo={closedFile ? '/closed-loans' : home ? `/pipeline/${home}` : '/pipeline'}
         backLabel={closedFile ? 'Closed loans' : home ? pipelineInfo(home).label : 'Pipeline'}
         chips={
           <>
@@ -436,7 +438,7 @@ function LoanFileWorkspace({ loan }: { loan: LoanProfile }) {
               </Button>
             )}
             {!closedFile && !nurtureFile && (
-              <Button size="sm" variant="outline" onClick={() => navigate(`/quick-quote?loan=${loan.id}`)} title="Put loan options in front of this borrower">
+              <Button size="sm" variant="outline" onClick={() => navigate(`/estimates?loan=${loan.id}`)} title="Put loan options in front of this borrower">
                 <CalculatorIcon />
                 Quick quote
               </Button>
@@ -447,28 +449,28 @@ function LoanFileWorkspace({ loan }: { loan: LoanProfile }) {
                 <PencilIcon />
                 Edit file…
               </DropdownMenuItem>
-              {!closedFile && (
+              {FEATURES.uploadLinks && !closedFile && (
                 <DropdownMenuItem onSelect={() => openRequestDocuments(loan.id)}>
                   <FileUpIcon />
                   Request documents…
                 </DropdownMenuItem>
               )}
               {/* The loan application link with the LO's NMLS # (Connor, 2026-11-16): the primary borrower's intro text. Co-borrowers: Messages tab. */}
-              {!closedFile && loan.stage !== 'lost' && loan.borrower && (
+              {FEATURES.borrowerApplication && !closedFile && loan.stage !== 'lost' && loan.borrower && (
                 <DropdownMenuItem onSelect={() => void offerApplicationLink(loan.id, loan.borrower!.id)}>
                   <FileTextIcon />
                   Send application link…
                 </DropdownMenuItem>
               )}
               {/* Zuop CRM by hand only (Connor, 2026-12-11): the primary borrower as a lead. */}
-              {!closedFile && loan.stage !== 'lost' && loan.borrower && (
+              {FEATURES.zuopSend && !closedFile && loan.stage !== 'lost' && loan.borrower && (
                 <DropdownMenuItem disabled={toZuop.isPending} onSelect={() => void sendToZuop()}>
                   <SendIcon />
                   Send to Zuop CRM…
                 </DropdownMenuItem>
               )}
               {/* The guided intake call (LO Assistant step 4, Connor 2026-11-17). */}
-              {!closedFile && loan.stage !== 'lost' && (
+              {FEATURES.intakeInterview && !closedFile && loan.stage !== 'lost' && (
                 <DropdownMenuItem onSelect={() => navigate(`/loans/${loan.id}/intake`)}>
                   <ClipboardListIcon />
                   Intake interview
@@ -523,7 +525,6 @@ function LoanFileWorkspace({ loan }: { loan: LoanProfile }) {
               {closedFile && (
                 <>
                   <ClosedLoanCard loan={loan} />
-                  {workflow && file.data && <LoanDatesCard loan={loan} workflow={workflow} file={file.data} />}
                   <TasksCard loanId={loan.id} organizationId={loan.organizationId} />
                 </>
               )}
@@ -548,8 +549,9 @@ function LoanFileWorkspace({ loan }: { loan: LoanProfile }) {
               key={JSON.stringify(savedDetails)}
               loan={loan}
               onGoToTab={goTo}
-              part={LOAN_INFO_PARTS.find((p) => p.id === searchParams.get('part'))?.id ?? 'loan'}
-              dates={workflow && file.data ? <LoanDatesCard loan={loan} workflow={workflow} file={file.data} onMarkClosed={fileRole.manageFile && loan.stage !== 'lost' ? () => void requestChange({ id: loan.id, stage: loan.stage, borrowerName: name }, 'closed') : undefined} /> : null}
+              part={toProperty ? 'property' : LOAN_INFO_PARTS.find((p) => p.id === searchParams.get('part'))?.id ?? 'loan'}
+              dates={workflow && file.data ? <LoanDatesCard loan={loan} workflow={workflow} file={file.data} onMarkClosed={fileRole.manageFile && !closedFile && loan.stage !== 'lost' ? () => void requestChange({ id: loan.id, stage: loan.stage, borrowerName: name }, 'closed') : undefined} /> : null}
+              property={<PropertiesTab loan={loan} />}
               onPart={(p: LoanInfoPart) => setSearchParams(p === 'loan' ? { tab: 'loaninfo' } : { tab: 'loaninfo', part: p }, { replace: true })}
             />
           )}
@@ -559,14 +561,14 @@ function LoanFileWorkspace({ loan }: { loan: LoanProfile }) {
           {section === 'estimates' && <EstimatesTab loan={loan} />}
           {section === 'letters' && isPurchase && <LettersTab loan={loan} />}
           {section === 'documents' && (
-            <div className={cn('space-y-3', !closedFile && '2xl:grid 2xl:grid-cols-2 2xl:items-start 2xl:gap-3 2xl:space-y-0')}>
+            <div className="space-y-3">
               {!closedFile && <ConditionsSection loan={loan} step={workflow?.steps.find((s) => s.key === 'conditions') ?? null} scrollTo={toConditions} />}
               <DocumentsTab loan={loan} />
             </div>
           )}
           {section === 'notes' && <NotesTab loan={loan} />}
           {section === 'messages' && <MessagesTab loan={loan} />}
-          {section === 'properties' && <PropertiesTab loan={loan} />}
+          {section === 'properties' && nurtureFile && <PropertiesTab loan={loan} />}
           {section === 'loans' && closedFile && <LoansTab loan={loan} />}
           {section === 'myhome' && <MyHomeTab loan={loan} />}
         </div>
@@ -613,13 +615,13 @@ function LoanFileWorkspace({ loan }: { loan: LoanProfile }) {
         />
       )}
       {dialog}
-      <RequestDocumentsHost loan={loan} />
+      {FEATURES.uploadLinks && <RequestDocumentsHost loan={loan} />}
       {FEATURES.assistant && <FileAssistant loanId={loan.id} borrowerName={name} />}
     </div>
   )
 }
 
-/** Conditions at the top of Docs & Conditions; an old Conditions link scrolls here. */
+/** Conditions, with the file's Files under them; an old Conditions link scrolls here. */
 function ConditionsSection({ loan, step, scrollTo }: { loan: LoanProfile; step: Parameters<typeof ConditionsTab>[0]['step']; scrollTo: boolean }) {
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {

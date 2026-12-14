@@ -13,6 +13,7 @@ import { ActionChip } from '@/components/queue/PriorityList'
 import { PRIORITY_ACTIONS, itemNote, itemTitle, type PriorityAction } from '@/lib/queue/priorityList'
 import { offerMilestoneUpdate } from '@/components/messaging/fileTextRequests'
 import { milestoneForStep } from '@/lib/messaging/updates'
+import { FEATURES } from '@/lib/features'
 
 function TaskRow({ task, onToggle, onDelete }: { task: Task; onToggle: () => void; onDelete: () => void }) {
   const done = !!task.completedAt
@@ -87,7 +88,7 @@ export function TasksCard({ loanId, organizationId }: { loanId: string; organiza
       <form onSubmit={submit} className="flex gap-2">
         <select
           aria-label="Priority list action"
-          title="Pick an action to put this on the Today page's priority list"
+          title="Pick an action to put this on your priority list (Pipeline → Tasks)"
           value={action}
           onChange={(e) => setAction(e.target.value as PriorityAction | '')}
           className={cn('h-8 w-28 shrink-0 rounded-md border bg-card px-2 text-sm focus:border-ring focus:outline-none', !action && 'text-muted-foreground')}
@@ -125,7 +126,7 @@ export function TasksCard({ loanId, organizationId }: { loanId: string; organiza
                     onSuccess: () => {
                       const milestone = milestoneForStep(task.title)
                       if (milestone) void offerMilestoneUpdate(loanId, milestone)
-                      else toast.success(`Done: ${task.title}`, { action: { label: 'Send an update', onClick: () => void offerMilestoneUpdate(loanId, 'other') } })
+                      else toast.success(`Done: ${task.title}`, FEATURES.messageDrafts ? { action: { label: 'Send an update', onClick: () => void offerMilestoneUpdate(loanId, 'other') } } : undefined)
                     },
                   },
                 )

@@ -6,6 +6,7 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { standaloneApplyUrl } from '@/lib/api/applications'
 import { useAuth } from '@/lib/auth/context'
+import { FEATURES } from '@/lib/features'
 import { siteOrigin } from '@/lib/siteUrl'
 
 export function ApplicationLinkButton({ size = 'default' }: { size?: 'default' | 'sm' }) {
@@ -17,6 +18,7 @@ export function ApplicationLinkButton({ size = 'default' }: { size?: 'default' |
       ?.writeText(url)
       .then(() => toast.success('Application link copied. Anyone who applies with it becomes a new lead assigned to you.'))
       .catch(() => toast.error(`Copy did not work. The link is ${url}`))
+  if (!FEATURES.borrowerApplication) return null
   return (
     <Button variant="outline" size={size} onClick={() => void copy()} title={url}>
       <ClipboardListIcon />

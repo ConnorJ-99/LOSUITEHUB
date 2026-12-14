@@ -85,7 +85,7 @@ function DocRow({ doc, people, loan, home }: { doc: LoanDocument; people: Person
 }
 
 /**
- * Every document on the file: upload (pick what it is and whose first),
+ * Files: every document on the loan, under its conditions. Upload (pick what it is and whose first),
  * open, relabel and delete. Files are private to people who can see the loan.
  */
 export function DocumentsTab({ loan }: { loan: LoanProfile }) {
@@ -152,7 +152,7 @@ export function DocumentsTab({ loan }: { loan: LoanProfile }) {
         <input ref={input} type="file" className="hidden" accept={ACCEPTED_TYPES.join(',')} multiple onChange={(e) => add(e.target.files)} />
       </Card>
 
-      <Card title={`Documents${list.length ? ` (${list.length})` : ''}`} description="Everything on this file, by type. Click a name to open it.">
+      <Card title={`Files${list.length ? ` (${list.length})` : ''}`} description="Everything on this file, by type. Click a name to open it.">
         {people.length > 1 && list.length > 0 && (
           <ToggleChipGroup className="mb-3">
             <ToggleChip label="Everyone" pressed={filter === 'all'} onChange={() => setFilter('all')} />
@@ -167,7 +167,7 @@ export function DocumentsTab({ loan }: { loan: LoanProfile }) {
         ) : docs.isError ? (
           <p className="text-sm text-destructive">{docs.error.message}</p>
         ) : list.length === 0 ? (
-          <EmptyState icon={FolderIcon} title="No documents yet" description="Upload pay stubs, statements, IDs and anything else for this file." />
+          <EmptyState icon={FolderIcon} title="No files yet" description="Upload pay stubs, statements, IDs and anything else for this file." />
         ) : shown.length === 0 ? (
           <p className="text-sm text-muted-foreground">No documents for this person yet.</p>
         ) : (

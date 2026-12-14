@@ -41,7 +41,7 @@ export function ClosingCalendarPage() {
       </Link>
       <PageHeader
         title="Closing calendar"
-        description="Closing dates from the Contract tab on purchases and the Loan info tab on refis."
+        description="Closing dates from the Contract tab on purchases and Loan info & dates on refis."
         action={
           <div className="flex items-center gap-1">
             <Button variant="outline" size="icon-sm" aria-label="Previous month" onClick={() => setMonth(shiftMonth(month, -1))}>

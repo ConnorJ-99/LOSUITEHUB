@@ -91,4 +91,41 @@ export const FEATURES = {
   reviewRequests: false,
   /** The "thank you for applying" draft (off 2026-12-10, LOS cleanup). */
   applicationThanks: false,
+
+  // ---------------------------------------------------------------------------
+  // Loan file management (Connor, 2026-12-13): Arive stays the LOS. MPS-HQ
+  // keeps the files: pipeline, dates, conditions, letters, audits and reports.
+  // Nothing in it faces the borrower. The code and every row of data stay; a
+  // staff page that is switched off goes to the Pipeline, and a borrower link
+  // says "This page is no longer available."
+  // ---------------------------------------------------------------------------
+
+  /** MyHome (off 2026-12-13): /myhome, the file's MyHome tab, "Show in MyHome" on conditions, "Ask in MyHome" on the 1003 and its Settings cards. */
+  myHome: false,
+  /** The borrower application (off 2026-12-13): /apply, the Application link buttons, the file's Application card and "Send application link". */
+  borrowerApplication: false,
+  /** Upload links (off 2026-12-13): /u/ links, Request documents, Send upload link, Request info and Publish to borrower. Documents already in stay under their conditions. */
+  uploadLinks: false,
+  /** Shared estimates (off 2026-12-13): /e/ links, Share and the shared list. Saving the PDF stays. */
+  estimateShares: false,
+  /** Signing (off 2026-12-13): /sign/ links, Send for signature, Get signed and the Signatures list. Signed PDFs stay in Files. */
+  signing: false,
+  /** The Today dashboard (off 2026-12-13): the Pipeline is home, with your tasks in its Tasks panel. */
+  today: false,
+  /** The Partner center page (off 2026-12-13). Agents, title and insurance stay on each file, and people added there are still saved. */
+  partnerCenter: false,
+  /** Quick Links (off 2026-12-13): the page and the "Show on Quick Links" box on a lender. */
+  quickLinks: false,
+  /** Contacts, Everyone (off 2026-12-13). Closed loans, with the CSV import, is its own page. */
+  contactsList: false,
+  /** The intake interview (off 2026-12-13): its page, the file's card and menu item, and "Save & start intake interview". */
+  intakeInterview: false,
+  /**
+   * Message drafts and copy-text boxes (off 2026-12-13): intro and update
+   * texts, document requests, title and insurance requests, and every drafted
+   * message in the Action Queue. Suggested tasks and stage requests still show.
+   */
+  messageDrafts: false,
+  /** "Send to Zuop CRM" on a file (off 2026-12-13). The automatic send when a file closes is a database trigger and isn't affected. */
+  zuopSend: false,
 } as const

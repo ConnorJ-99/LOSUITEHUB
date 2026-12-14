@@ -79,7 +79,7 @@ export function LoanInfoSection({
     <SectionCard
       id="section-4"
       title="4 & L. Loan and property information"
-      description={`${purposeLabel(loan.purpose)} · same values as the Loan info tab`}
+      description={`${purposeLabel(loan.purpose)} · same values as Loan info & dates`}
       dirty={dirty}
       saving={update.isPending}
       onSave={save}

@@ -134,8 +134,8 @@ export function buildNoteReview(items: NoteItem[], draft: PrequalDraft, file: No
         const byAddress = draft.properties.find((h) => loose(h.addressLine).split(' ').slice(0, 3).join(' ') === loose(item.address).split(' ').slice(0, 3).join(' '))
         const match = byAddress ?? (draft.properties.length === 1 && !/\d/.test(item.address) ? draft.properties[0] : null)
         const proposed = [item.value !== null && `worth ${money(item.value)}`, item.plan && PLAN[item.plan], item.monthlyRent !== null && `rent ${money(item.monthlyRent)}/mo`].filter(Boolean).join(', ') || 'no changes'
-        const owedNote = item.owed !== null ? `Notes say they owe ${money(item.owed)}; check the mortgage on the Properties tab.` : null
-        if (!match) return row({ label: 'Home they own', destination: 'not_applied', currentLabel: '—', proposedLabel: `${item.address}: ${proposed}`, same: false, note: `Add ${item.address} on the Properties tab first${owedNote ? `. ${owedNote}` : '.'}` })
+        const owedNote = item.owed !== null ? `Notes say they owe ${money(item.owed)}; check the mortgage under Loan info & dates → Property.` : null
+        if (!match) return row({ label: 'Home they own', destination: 'not_applied', currentLabel: '—', proposedLabel: `${item.address}: ${proposed}`, same: false, note: `Add ${item.address} under Loan info & dates → Property first${owedNote ? `. ${owedNote}` : '.'}` })
         const same = (item.value === null || match.estimatedValue === item.value) && (!item.plan || match.plan === item.plan) && (item.monthlyRent === null || match.monthlyRent === item.monthlyRent)
         return row({ label: 'Home they own', destination: 'form', currentLabel: `${match.addressLine}: worth ${money(match.estimatedValue)}, ${PLAN[match.plan]}`, proposedLabel: proposed, same, matchKey: match.key, note: owedNote })
       }

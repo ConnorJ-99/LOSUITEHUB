@@ -24,10 +24,13 @@ export function ActionQueueCard({ loan }: { loan: LoanProfile }) {
   const pending = queue.data?.pending ?? []
   const decided = queue.data?.decided ?? []
 
+  // With message drafts off (2026-12-13) only suggested tasks and stage requests land here, so an empty queue takes no room.
+  if (!FEATURES.messageDrafts && pending.length === 0 && !queue.isError) return null
+
   return (
     <Card
       title={`Action Queue${pending.length ? ` (${pending.length})` : ''}`}
-      description="Drafts and suggestions from the assistant. Nothing is sent or saved until you approve it."
+      description={FEATURES.messageDrafts ? 'Drafts and suggestions from the assistant. Nothing is sent or saved until you approve it.' : 'Suggested tasks and requests waiting for your decision.'}
       action={FEATURES.clientDrafts && <DraftFollowUpButton loanId={loan.id} borrowerFirstName={loan.borrower?.firstName ?? null} />}
     >
       {queue.isLoading ? (

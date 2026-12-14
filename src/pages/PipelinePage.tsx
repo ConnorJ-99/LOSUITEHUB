@@ -58,8 +58,8 @@ function ViewToggle({ view, onChange }: { view: View; onChange: (view: View) => 
 /** One pipeline's board or list (/pipeline/purchase), or every loan (/pipeline/all). */
 export function PipelinePage() {
   const { pipelineId } = useParams()
-  // Closed has its own page (Contacts → Closed loans); Purchase, Refinance and HELOC have the new boards; New Leads, In Process and Investment are gone.
-  if (pipelineId === 'closed') return <Navigate to="/contacts?tab=closed" replace />
+  // Closed has its own page (/closed-loans); Purchase, Refinance and HELOC have the new boards; New Leads, In Process and Investment are gone.
+  if (pipelineId === 'closed') return <Navigate to="/closed-loans" replace />
   // Nurture has its own board by nurture stage (Connor, 2026-11-16).
   if (pipelineId === 'nurture') return <NurtureBoardPage />
   const info = PIPELINES.find((p) => p.id === pipelineId && (p.id === 'nurture' || p.id === 'lost')) ?? null

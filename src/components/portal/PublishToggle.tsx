@@ -11,8 +11,16 @@ import { isPublishable, usePublishDocument, usePublished } from '@/lib/api/porta
 import { useProfile } from '@/lib/api/settings'
 import type { LoanProfile } from '@/lib/api/types'
 import { useAuth } from '@/lib/auth/context'
+import { FEATURES } from '@/lib/features'
 
-export function PublishToggle({ loan, documentId, kind, className }: { loan: LoanProfile; documentId: string; kind: string; className?: string }) {
+type Props = { loan: LoanProfile; documentId: string; kind: string; className?: string }
+
+/** Off with upload links (2026-12-13): the borrower has no page to see it on. */
+export function PublishToggle(props: Props) {
+  return FEATURES.uploadLinks ? <PublishButton {...props} /> : null
+}
+
+function PublishButton({ loan, documentId, kind, className }: Props) {
   const published = usePublished(loan.id)
   const publish = usePublishDocument(loan.id)
   const { state } = useAuth()

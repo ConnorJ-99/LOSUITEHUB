@@ -19,6 +19,7 @@ import { useLoanFile, useSaveTeamMember, type TeamRole } from '@/lib/api/loanfil
 import { useLoanNumbers, useSaveLoanNumbers } from '@/lib/api/loanNumbers'
 import { resolveLender } from '@/lib/loans/numbers'
 import { mortgageeClause } from '@/lib/loans/mortgagee'
+import { FEATURES } from '@/lib/features'
 
 const SLOTS: { role: TeamRole; label: string; request: RequestKind }[] = [
   { role: 'title', label: 'Title company', request: 'title' },
@@ -79,7 +80,7 @@ export function SettlementCard({ loanId, organizationId }: { loanId: string; org
                 )}
               </div>
               <div className="flex flex-wrap gap-1.5">
-                {r && (
+                {FEATURES.messageDrafts && r && (
                   <Button
                     size="xs"
                     // Only a saved partner (linked by email or phone) can be emailed through GoHighLevel.

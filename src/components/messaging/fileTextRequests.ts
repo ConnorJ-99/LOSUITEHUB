@@ -5,6 +5,8 @@ import { toast } from 'sonner'
 import { applicationIntro, applicationLink, borrowerIntro, milestoneUpdate, MILESTONE_LABEL, partnerIntro, processorIntro, type Milestone, type UpdateFacts } from '@/lib/messaging/updates'
 import { openFileTexts } from './FileTextsHost'
 
+// With messageDrafts off (2026-12-13) none of the text boxes below open.
+
 /** What the texts say about the file: its LO (name, personal cell, NMLS #), borrower, address and closing date. */
 async function fileFacts(loanId: string): Promise<UpdateFacts & { personalCell: string | null; nmls: string | null }> {
   const r = unwrap<{
@@ -25,6 +27,7 @@ async function fileFacts(loanId: string): Promise<UpdateFacts & { personalCell: 
 
 /** After a borrower is added to GoHighLevel: the intro text, from the LO's work number. */
 export async function offerBorrowerIntro(loanId: string, contactId: string) {
+  if (!FEATURES.messageDrafts) return
   const f = await fileFacts(loanId).catch(() => null)
   // A file you can no longer see (handed to another LO): no box.
   if (!f) return
@@ -43,6 +46,7 @@ export async function offerBorrowerIntro(loanId: string, contactId: string) {
  * as a draft). No NMLS # in Settings → My profile: says so, no box.
  */
 export async function offerApplicationLink(loanId: string, contactId: string) {
+  if (!FEATURES.messageDrafts || !FEATURES.borrowerApplication) return
   const f = await fileFacts(loanId).catch(() => null)
   if (!f) return
   const link = applicationLink(f.nmls)
@@ -60,6 +64,7 @@ export async function offerApplicationLink(loanId: string, contactId: string) {
 
 /** After a realtor or other partner joins a file's team: their intro text. */
 export async function offerPartnerIntro(loanId: string, partnerId: string) {
+  if (!FEATURES.messageDrafts) return
   const f = await fileFacts(loanId).catch(() => null)
   // A file you can no longer see (handed to another LO): no box.
   if (!f) return
@@ -73,6 +78,7 @@ export async function offerPartnerIntro(loanId: string, partnerId: string) {
 
 /** After a milestone (a stage, a workflow step, a closing date): an update for the borrowers and the realtors on the file. */
 export async function offerMilestoneUpdate(loanId: string, milestone: Milestone) {
+  if (!FEATURES.messageDrafts) return
   const f = await fileFacts(loanId).catch(() => null)
   // A file you can no longer see (handed to another LO): no box.
   if (!f) return
@@ -116,7 +122,7 @@ export async function afterProcessorChanged(organizationId: string, loanId: stri
       toast.error(`GHL followers weren't changed: ${(e as Error).message}`)
     }
   }
-  if (!processorId || processorId === previousId) return
+  if (!FEATURES.messageDrafts || !processorId || processorId === previousId) return
   const [f, who] = await Promise.all([
     fileFacts(loanId).catch(() => null),
     Promise.all([

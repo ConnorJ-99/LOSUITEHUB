@@ -54,7 +54,7 @@ export function BusinessMetricsPage() {
   const byLo = useMemo(() => metricsByLo(list, closed, f, names), [list, closed, f, names])
   const months = useMemo(() => lastMonths(today, 12).map((mo) => ({ ...mo, m: businessMetrics(list, closed, { ...f, from: mo.from, to: mo.to }) })).reverse(), [list, closed, f, today])
 
-  if (!allowed) return <EmptyState title="Owners and admins only" description="Business metrics are in the Admin section." />
+  if (!allowed) return <EmptyState title="Owners and admins only" description="Production metrics are for owners and admins." />
   const loading = files.isLoading || closedLoans.isLoading || lenders.isLoading
   const error = files.error ?? closedLoans.error
 
@@ -66,8 +66,7 @@ export function BusinessMetricsPage() {
   return (
     <>
       <PageHeader
-        eyebrow="Admin"
-        title="Business metrics"
+        title="Production"
         description={role === 'admin' ? 'Every file in the company.' : 'Only the files your login can see. Sign in with the Admin login to see the whole company.'}
       />
       <Card className="mb-4">
@@ -99,7 +98,7 @@ export function BusinessMetricsPage() {
               <TriangleAlertIcon className="mt-0.5 size-4 shrink-0" />
               <span>
                 {m.missingRevenue} closed loan{m.missingRevenue === 1 ? ' has' : 's have'} no revenue entered, so the revenue figures leave {m.missingRevenue === 1 ? 'it' : 'them'} out.{' '}
-                <Link to="/closed-register" className="font-medium underline">
+                <Link to="/reports?tab=register" className="font-medium underline">
                   Open the Closed loan register
                 </Link>
               </span>

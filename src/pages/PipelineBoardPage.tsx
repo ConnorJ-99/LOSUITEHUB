@@ -99,7 +99,7 @@ function Board({ id }: { id: BoardId }) {
   const lostCount = (files ?? []).filter((f) => f.stage === 'lost').length
   const tabs: { to: string; label: string; n: number; on: boolean }[] = [
     ...BOARDS.map((b) => ({ to: `/pipeline/${b}`, label: pipelineInfo(b).label, n: counts(b), on: b === id })),
-    { to: '/contacts?tab=closed', label: 'Closed', n: closedCount, on: false },
+    { to: '/closed-loans', label: 'Closed', n: closedCount, on: false },
     { to: '/pipeline/nurture', label: 'Nurture', n: nurtureCount, on: false },
     { to: '/pipeline/lost', label: 'Lost', n: lostCount, on: false },
   ]

@@ -25,6 +25,7 @@ import { LEVEL_LABEL, NURTURE_LABEL, readiness, type NurtureReason, type Readine
 import { readinessInput } from '@/lib/prequal/readinessInput'
 import { checklistFrom, documentChecklist, documentRequest, nextStep, type DocGroup } from '@/lib/prequal/nextStep'
 import { useQueueIntroEmails } from '@/lib/api/contract'
+import { FEATURES } from '@/lib/features'
 import { useOrganization, useProfile } from '@/lib/api/settings'
 import type { Application } from '@/lib/api/urla'
 
@@ -226,7 +227,7 @@ export function ReadinessCard({ loan, view, compact }: { loan: LoanProfile; view
   const Icon = style.icon
   const groups = (['not_ready', 'manual_review', 'needs_documents'] as const).map((level) => ({ level, items: result.reasons.filter((r) => r.level === level) })).filter((g) => g.items.length)
   const canNurture = result.level === 'not_ready' && NURTURE_STAGES.has(loan.stage)
-  const canRequest = result.level !== 'not_ready' && view.checklist.length > 0
+  const canRequest = FEATURES.messageDrafts && result.level !== 'not_ready' && view.checklist.length > 0
   const preApprove = () =>
     updateStage.mutate({ loanId: loan.id, stage: 'pre_approved' }, { onSuccess: () => toast.success('Moved to Pre-Approved'), onError: (e) => toast.error(e.message) })
 

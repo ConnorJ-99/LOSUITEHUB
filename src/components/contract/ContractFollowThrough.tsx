@@ -5,6 +5,7 @@ import { cn } from 'cn'
 import { Button } from '@/components/ui/button'
 import { Card, ToggleChip } from '@/components/shared'
 import { afterPartnerJoined } from '@/components/messaging/fileTextRequests'
+import { FEATURES } from '@/lib/features'
 import { useAddToTeam, useContractPeople, useQueueIntroEmails, useSyncDeadlineTasks } from '@/lib/api/contract'
 import { useLoanFile } from '@/lib/api/loanfile'
 import { usePartners } from '@/lib/api/partners'
@@ -231,7 +232,7 @@ export function ContractFollowThrough({ loan, app, propertyAddress }: { loan: Lo
     <div className="space-y-4">
       <DeadlineTasksCard loan={loan} />
       <PeopleCard loan={loan} />
-      <IntroEmailsCard loan={loan} app={app} propertyAddress={propertyAddress} />
+      {FEATURES.messageDrafts && <IntroEmailsCard loan={loan} app={app} propertyAddress={propertyAddress} />}
     </div>
   )
 }

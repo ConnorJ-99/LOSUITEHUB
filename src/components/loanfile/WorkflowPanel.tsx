@@ -26,6 +26,7 @@ import { OWNER_LABEL, type StepResult, type Workflow } from '@/lib/loanfile/work
 import { offerMilestoneUpdate } from '@/components/messaging/fileTextRequests'
 import { milestoneForStep } from '@/lib/messaging/updates'
 import { GroupProgress, StepGroup, StepRow } from './Workflow'
+import { FEATURES } from '@/lib/features'
 
 const ICONS: Record<string, LucideIcon> = {
   prequal: UserCheckIcon,
@@ -68,7 +69,7 @@ export function WorkflowPanel({ workflow, loanId, organizationId, days, onOpenSe
           // A step people care about (appraisal ordered or in, clear to close…): offer the update texts; any other step: a button for one.
           const milestone = milestoneForStep(step.name)
           if (milestone) void offerMilestoneUpdate(loanId, milestone)
-          toast.success(`${step.name}: done${step.milestone ? ' (milestone recorded)' : ''}`, milestone ? undefined : { action: { label: 'Send an update', onClick: () => void offerMilestoneUpdate(loanId, 'other') } })
+          toast.success(`${step.name}: done${step.milestone ? ' (milestone recorded)' : ''}`, milestone || !FEATURES.messageDrafts ? undefined : { action: { label: 'Send an update', onClick: () => void offerMilestoneUpdate(loanId, 'other') } })
         },
         onError: (e) => toast.error(e.message),
       },

@@ -13,19 +13,19 @@ import { PublicPage } from '@/pages/PublicPage'
 import { PublicUploadPage } from '@/pages/PublicUploadPage'
 import { FEATURES } from '@/lib/features'
 
-// Pages are switched off (LOS cleanup, 2026-12-10): a shared /p/ link says so instead of opening.
+// A switched-off page (src/lib/features.ts): its link says so instead of opening, and nothing is loaded.
 function PageOff() {
-  return <div className="flex min-h-svh items-center justify-center p-6 text-center text-sm text-muted-foreground">This page is no longer available.</div>
+  return <div className="flex min-h-svh items-center justify-center p-6 text-center text-sm text-muted-foreground">This page is no longer available. Please contact your loan officer.</div>
 }
 
 const router = createBrowserRouter([
   { path: '/p/:slug', element: FEATURES.pages ? <PublicPage /> : <PageOff /> },
-  { path: '/e/:token', element: <PublicEstimatePage /> },
-  { path: '/u/:token', element: <PublicUploadPage /> },
+  { path: '/e/:token', element: FEATURES.estimateShares ? <PublicEstimatePage /> : <PageOff /> },
+  { path: '/u/:token', element: FEATURES.uploadLinks ? <PublicUploadPage /> : <PageOff /> },
   // Loaded on its own: the PDF reader is large.
-  { path: '/sign/:token', lazy: async () => ({ Component: (await import('@/pages/PublicSignPage')).PublicSignPage }), hydrateFallbackElement: <></> },
-  { path: '/apply', element: <PublicApplyPage /> },
-  { path: '/myhome', element: <MyHomePage /> },
+  FEATURES.signing ? { path: '/sign/:token', lazy: async () => ({ Component: (await import('@/pages/PublicSignPage')).PublicSignPage }), hydrateFallbackElement: <></> } : { path: '/sign/:token', element: <PageOff /> },
+  { path: '/apply', element: FEATURES.borrowerApplication ? <PublicApplyPage /> : <PageOff /> },
+  { path: '/myhome', element: FEATURES.myHome ? <MyHomePage /> : <PageOff /> },
 ])
 
 export default function PublicApp() {

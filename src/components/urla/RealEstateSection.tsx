@@ -27,7 +27,7 @@ export function RealEstateSection({ loan }: { loan: LoanProfile }) {
     <SectionCard
       id="section-3"
       title="3. Real estate owned"
-      description="Same records as the Properties tab. Mortgages go here, not in liabilities."
+      description="Same records as Loan info & dates → Property. Mortgages go here, not in liabilities."
       action={<AddButton label="Add property owned" onClick={() => setDialog({ kind: 'property', property: null })} />}
     >
       {properties.isLoading ? (

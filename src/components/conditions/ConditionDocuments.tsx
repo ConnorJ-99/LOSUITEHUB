@@ -12,6 +12,7 @@ import { useDeleteDocumentRequest, useUpdateDocumentRequest, type DocumentReques
 import type { LoanDocument } from '@/lib/api/documents'
 import { formatIsoDate } from '@/lib/dates'
 import { matchingDocument } from '@/lib/documents/requests'
+import { FEATURES } from '@/lib/features'
 
 // Docs & Conditions is conditions only (Connor, 2026-11-17): what was the
 // checklist card now sits under each condition: the documents asked for, the
@@ -58,7 +59,7 @@ export function RequestRow({ request, requests, docs, loanId, organizationId, fi
       { id: request.id, accept: false, reason },
       {
         onSuccess: () => {
-          toast.success('Sent back: it shows again on the borrower’s upload page')
+          toast.success(FEATURES.uploadLinks ? 'Sent back: it shows again on the borrower’s upload page' : 'Marked as needing attention')
           setRejecting(false)
           setReason('')
         },
@@ -99,10 +100,10 @@ export function RequestRow({ request, requests, docs, loanId, organizationId, fi
         )}
         {rejecting && (
           <div className="mt-1.5 space-y-1.5">
-            <TextArea label="What's wrong (the borrower sees this)" value={reason} onChange={setReason} rows={2} placeholder={info ? 'e.g. Please add the apartment number' : 'e.g. Page 2 of 3 is missing'} />
+            <TextArea label={FEATURES.uploadLinks ? "What's wrong (the borrower sees this)" : "What's wrong"} value={reason} onChange={setReason} rows={2} placeholder={info ? 'e.g. Please add the apartment number' : 'e.g. Page 2 of 3 is missing'} />
             <div className="flex gap-1.5">
               <Button size="xs" variant="destructive" disabled={!reason.trim() || review.isPending} onClick={reject}>
-                Send back
+                {FEATURES.uploadLinks ? 'Send back' : 'Reject'}
               </Button>
               <Button size="xs" variant="ghost" onClick={() => setRejecting(false)}>
                 Cancel

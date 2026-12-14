@@ -15,6 +15,7 @@ import type { LoanProfile } from '@/lib/api/types'
 import { useDocumentCatalog, useRequestFiles } from '@/lib/api/uploadRequests'
 import { catalogConditionBody, catalogConditionKey, linkItemsFor, requestsUnder } from '@/lib/conditions/catalog'
 import { todayIso } from '@/lib/dates'
+import { FEATURES } from '@/lib/features'
 import { CATEGORY_LABEL, type CatalogCategory } from '@/lib/documents/uploadRequests'
 import { CONDITION_PARTIES, CONDITION_STATUSES, conditionCounts, guessParty, splitConditions, type Condition, type ConditionParty, type ConditionStatus } from '@/lib/loanfile/conditions'
 import type { StepResult } from '@/lib/loanfile/workflow'
@@ -123,10 +124,12 @@ export function ConditionsTab({ loan, step }: { loan: LoanProfile; step: StepRes
       description={list.length ? `${counts.cleared} of ${counts.total} cleared${onBorrower ? ` · ${onBorrower} still on the borrower` : ''}` : 'What this file needs: who each is on, where it stands, and the documents that came in.'}
     >
       <div className="mb-3 flex flex-wrap gap-1.5">
-        <Button size="sm" disabled={chosen.length === 0} onClick={sendLink} title={chosen.length ? 'Make an upload link for the ticked conditions' : 'Tick the conditions to ask the borrower for'}>
-          <SendIcon />
-          Send upload link{chosen.length ? ` (${chosen.length})` : ''}
-        </Button>
+        {FEATURES.uploadLinks && (
+          <Button size="sm" disabled={chosen.length === 0} onClick={sendLink} title={chosen.length ? 'Make an upload link for the ticked conditions' : 'Tick the conditions to ask the borrower for'}>
+            <SendIcon />
+            Send upload link{chosen.length ? ` (${chosen.length})` : ''}
+          </Button>
+        )}
         <Button size="sm" variant="outline" onClick={() => setPicking(true)}>
           <ListPlusIcon />
           Add conditions
@@ -135,13 +138,13 @@ export function ConditionsTab({ loan, step }: { loan: LoanProfile; step: StepRes
           <ClipboardPasteIcon />
           Paste conditions
         </Button>
-        {loan.stage !== 'closed' && (
+        {FEATURES.uploadLinks && loan.stage !== 'closed' && (
           <Button size="sm" variant="outline" onClick={() => setAsking('new')} title="Ask the borrower to type answers instead of uploading">
             <MessageCircleQuestionIcon />
             Request info
           </Button>
         )}
-        {loan.stage !== 'closed' && (
+        {FEATURES.signing && loan.stage !== 'closed' && (
           <Button size="sm" variant="outline" onClick={() => setSigning('new')} title="Type a letter or pick a PDF for people to sign">
             <PenLineIcon />
             Send for signature
@@ -157,7 +160,7 @@ export function ConditionsTab({ loan, step }: { loan: LoanProfile; step: StepRes
         <EmptyState title="No conditions yet" description='Click "Add conditions" to pick from your list (ID, pay stubs, W-2s…), paste the lender’s list, or type one below.' />
       ) : (
         <>
-          {list.some(isOpen) && (
+          {FEATURES.uploadLinks && list.some(isOpen) && (
             <div className="mb-1 flex items-center gap-3 text-xs text-muted-foreground">
               <span>Tick the conditions you need from the borrower, then Send upload link.</span>
               {ticked.size > 0 && (
@@ -175,15 +178,15 @@ export function ConditionsTab({ loan, step }: { loan: LoanProfile; step: StepRes
                 c={c}
                 flag={flagOf.get(c.id)}
                 ticked={ticked.has(c.id)}
-                onTick={(on) => setTicked((s) => { const n = new Set(s); if (on) n.add(c.id); else n.delete(c.id); return n })}
-                onRequestDocs={() => openRequestDocuments(loan.id, c.id)}
-                onRequestInfo={loan.stage === 'closed' ? undefined : () => setAsking(c)}
-                onSign={loan.stage === 'closed' ? undefined : () => setSigning(c)}
+                onTick={!FEATURES.uploadLinks ? undefined : (on) => setTicked((s) => { const n = new Set(s); if (on) n.add(c.id); else n.delete(c.id); return n })}
+                onRequestDocs={FEATURES.uploadLinks ? () => openRequestDocuments(loan.id, c.id) : undefined}
+                onRequestInfo={!FEATURES.uploadLinks || loan.stage === 'closed' ? undefined : () => setAsking(c)}
+                onSign={!FEATURES.signing || loan.stage === 'closed' ? undefined : () => setSigning(c)}
                 busy={update.isPending}
                 onChange={(changes) => change(c, changes)}
                 onRemove={async () => (await confirmAction('Remove this condition? Documents asked for under it stay on the file.', { confirmLabel: 'Remove', destructive: true })) && remove.mutate(c.id, { onError: (e) => toast.error(e.message) })}
               >
-                {loan.stage !== 'closed' && <MyHomeSwitch n={i + 1} c={c} requests={requestsUnder(c, asked)} people={people.data ?? []} busy={update.isPending} onChange={(changes, done) => change(c, changes, done)} />}
+                {FEATURES.myHome && loan.stage !== 'closed' && <MyHomeSwitch n={i + 1} c={c} requests={requestsUnder(c, asked)} people={people.data ?? []} busy={update.isPending} onChange={(changes, done) => change(c, changes, done)} />}
                 {docsUnder(requestsUnder(c, asked))}
               </ConditionRow>
             ))}
@@ -214,8 +217,8 @@ export function ConditionsTab({ loan, step }: { loan: LoanProfile; step: StepRes
         </Button>
       </div>
 
-      <SignRequests loan={loan} />
-      <UploadLinks loanId={loan.id} requests={asked} whoName={whoName} />
+      {FEATURES.signing && <SignRequests loan={loan} />}
+      {FEATURES.uploadLinks && <UploadLinks loanId={loan.id} requests={asked} whoName={whoName} />}
 
       {pasting && <PasteDialog onClose={() => setPasting(false)} onAdd={(items) => add.mutate({ items, after: lastPosition }, { onSuccess: () => (toast.success(`Added ${items.length} condition${items.length === 1 ? '' : 's'}`), setPasting(false)), onError: (e) => toast.error(e.message) })} busy={add.isPending} />}
       {signing && <SendForSignatureDialog loan={loan} condition={signing === 'new' ? null : signing} onClose={() => setSigning(null)} />}
@@ -225,12 +228,12 @@ export function ConditionsTab({ loan, step }: { loan: LoanProfile; step: StepRes
   )
 }
 
-function ConditionRow({ n, c, flag, busy, ticked, onTick, onChange, onRemove, onRequestDocs, onRequestInfo, onSign, children }: { n: number; c: Condition; flag: Flagged | undefined; busy: boolean; ticked: boolean; onTick: (on: boolean) => void; onChange: (changes: ConditionChanges) => void; onRemove: () => void; onRequestDocs: () => void; onRequestInfo?: () => void; onSign?: () => void; children: ReactNode }) {
+function ConditionRow({ n, c, flag, busy, ticked, onTick, onChange, onRemove, onRequestDocs, onRequestInfo, onSign, children }: { n: number; c: Condition; flag: Flagged | undefined; busy: boolean; ticked: boolean; onTick?: (on: boolean) => void; onChange: (changes: ConditionChanges) => void; onRemove: () => void; onRequestDocs?: () => void; onRequestInfo?: () => void; onSign?: () => void; children: ReactNode }) {
   const open = isOpen(c)
   return (
     <li className="grid gap-2 py-3 md:grid-cols-[2.75rem_minmax(0,1fr)_auto]">
       <label className="flex items-start gap-1.5 pt-1.5">
-        {open ? <input type="checkbox" aria-label={`Ask for condition ${n}`} checked={ticked} onChange={(e) => onTick(e.target.checked)} className="mt-0.5 size-4 accent-primary" /> : <span className="size-4" />}
+        {!onTick ? null : open ? <input type="checkbox" aria-label={`Ask for condition ${n}`} checked={ticked} onChange={(e) => onTick(e.target.checked)} className="mt-0.5 size-4 accent-primary" /> : <span className="size-4" />}
         <span className="text-xs text-muted-foreground tabular-nums">{n}.</span>
       </label>
       <div className="min-w-0 space-y-2">
@@ -274,7 +277,7 @@ function ConditionRow({ n, c, flag, busy, ticked, onTick, onChange, onRemove, on
         {children}
       </div>
       <div className="flex flex-wrap items-start justify-end gap-1 justify-self-end md:max-w-64">
-        {open && (
+        {open && onRequestDocs && (
           <Button size="xs" variant="outline" onClick={onRequestDocs} title="Ask the borrower for documents for this condition">
             <FileUpIcon />
             Request docs
@@ -327,7 +330,7 @@ function CatalogDialog({ loan, conditions, lastPosition, onClose }: { loan: Loan
       },
       {
         onSuccess: () => {
-          toast.success(`Added ${chosen.length} condition${chosen.length === 1 ? '' : 's'}. Tick them and Send upload link to ask for them.`)
+          toast.success(`Added ${chosen.length} condition${chosen.length === 1 ? '' : 's'}${FEATURES.uploadLinks ? '. Tick them and Send upload link to ask for them.' : ''}`)
           onClose()
         },
         onError: (e) => toast.error(/source_key/.test(e.message) ? 'Run the suggested conditions script (20270112000000) in Supabase first.' : e.message),

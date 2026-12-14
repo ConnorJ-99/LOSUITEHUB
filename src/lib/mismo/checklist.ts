@@ -41,7 +41,7 @@ export function exportChecklist(input: {
   if (d.termMonths === null && loan.purpose !== 'heloc') add('Loan', 'section-4', 'Loan term')
   if (!d.mortgageType) add('Loan', 'section-4', 'Mortgage type (Conventional, FHA, VA, USDA)')
   if (isPurchase && d.purchasePrice === null) add('Loan', 'section-4', 'Sales contract price')
-  if (!subject) add('Loan', 'section-4', isPurchase ? 'Subject property (choose it on Properties once under contract)' : 'Subject property: add the home on the Properties tab')
+  if (!subject) add('Loan', 'section-4', isPurchase ? 'Subject property (choose it on Properties once under contract)' : 'Subject property: add the home under Loan info & dates → Property')
   else if (subject.estimatedValue === null) add('Loan', 'section-4', 'Subject property value')
   const otherCollateral = collateralHomes(d.crossCollateral, subject?.id ?? null, properties).length
   if (otherCollateral > 0) add('Loan', 'section-4', `Cross-collateral: the file carries only the subject property, so add the other ${otherCollateral === 1 ? 'collateral home' : `${otherCollateral} collateral homes`} as collateral in Arive`)

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { hiddenDraft, type DraftOrigin } from './hidden'
 
-const off = { inbox: false, clientDrafts: false, nurtureAutomation: false, reviewRequests: false, applicationThanks: false, pages: false, webLeads: false }
-const on = { inbox: true, clientDrafts: true, nurtureAutomation: true, reviewRequests: true, applicationThanks: true, pages: true, webLeads: true }
+const off = { inbox: false, clientDrafts: false, nurtureAutomation: false, reviewRequests: false, applicationThanks: false, pages: false, webLeads: false, messageDrafts: true, intakeInterview: true }
+const on = { inbox: true, clientDrafts: true, nurtureAutomation: true, reviewRequests: true, applicationThanks: true, pages: true, webLeads: true, messageDrafts: true, intakeInterview: true }
 const d = (sourceKey: string | null, source: string | null = null, title = 'A draft'): DraftOrigin => ({ sourceKey, source, title })
 
 describe('hiddenDraft (LOS cleanup)', () => {
@@ -29,6 +29,21 @@ describe('hiddenDraft (LOS cleanup)', () => {
     expect(hiddenDraft(d(null, null, 'Please sign: Jane Garza'), off)).toBe(false)
     expect(hiddenDraft(d(null, null, 'Application link: Jane Garza'), off)).toBe(false)
     expect(hiddenDraft(d(null, 'processor_draft', 'Sam drafted a text to Jane'), off)).toBe(false)
+  })
+
+  it('hides every drafted message, but not tasks or reviews, when message drafts are off', () => {
+    const quiet = { ...on, messageDrafts: false }
+    expect(hiddenDraft({ ...d('conditions:loan1:2026-12-10'), kind: 'draft_message' }, quiet)).toBe(true)
+    expect(hiddenDraft({ ...d(null, 'processor_draft'), kind: 'draft_message' }, quiet)).toBe(true)
+    expect(hiddenDraft({ ...d('stage-request:l:processing:2026-12-13', 'stage_request'), kind: 'task_suggestion' }, quiet)).toBe(false)
+    expect(hiddenDraft({ ...d('loa-lead:l', 'loa_lead'), kind: 'task_suggestion' }, quiet)).toBe(false)
+    expect(hiddenDraft({ ...d(null), kind: 'field_update' }, quiet)).toBe(false)
+  })
+
+  it('hides "Intake ready" when the intake interview is off', () => {
+    const ready = { ...d('intake:i:1', 'intake'), kind: 'task_suggestion' }
+    expect(hiddenDraft(ready, { ...on, intakeInterview: false })).toBe(true)
+    expect(hiddenDraft(ready, on)).toBe(false)
   })
 
   it('shows everything when the switches are on', () => {

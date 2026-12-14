@@ -167,7 +167,7 @@ function ClosedLoanDetails({ loan, closed: c }: { loan: LoanProfile; closed: Clo
             label="Appraised value at closing"
             value={form.appraisedValue}
             onChange={set('appraisedValue')}
-            hint={c.purpose === 'purchase' ? 'MyHome starts from the purchase price' : "MyHome's home value estimate starts here"}
+            hint={!FEATURES.myHome ? undefined : c.purpose === 'purchase' ? 'MyHome starts from the purchase price' : "MyHome's home value estimate starts here"}
             span={2}
           />
           {people.map((p) => (
@@ -186,14 +186,14 @@ function ClosedLoanDetails({ loan, closed: c }: { loan: LoanProfile; closed: Clo
                 label="Estimated value"
                 value={form.estimatedValue}
                 onChange={set('estimatedValue')}
-                hint={`Shown in MyHome as your estimate${c.home.estimatedValueOn ? ` · set ${formatIsoDate(c.home.estimatedValueOn)}` : ''}`}
+                hint={FEATURES.myHome ? `Shown in MyHome as your estimate${c.home.estimatedValueOn ? ` · set ${formatIsoDate(c.home.estimatedValueOn)}` : ''}` : c.home.estimatedValueOn ? `Set ${formatIsoDate(c.home.estimatedValueOn)}` : undefined}
                 span={2}
               />
               <Input label="Insurance carrier" value={form.insuranceCarrier ?? ''} onChange={(v) => set('insuranceCarrier')(v || null)} span={2} />
               <DateInput label="Insurance renewal date" value={form.insuranceRenewalDate} onChange={set('insuranceRenewalDate')} span={2} />
             </>
           ) : (
-            <p className="col-span-full text-xs text-muted-foreground sm:col-span-4">Add the home on the Properties tab (and make it the subject property) to track insurance and homestead.</p>
+            <p className="col-span-full text-xs text-muted-foreground sm:col-span-4">Add the home under Loan info & dates → Property (and make it the subject property) to track insurance and homestead.</p>
           )}
         </FormGrid>
         <ToggleChipGroup>

@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
-import { ArrowRightIcon, CalendarDaysIcon, KanbanIcon, PlusIcon } from 'lucide-react'
+import { ArrowRightIcon, CalculatorIcon, CalendarDaysIcon, KanbanIcon, PlusIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/shared'
 import { ApplicationLinkButton } from '@/components/applications/ApplicationLinkButton'
 import { useNewLead } from '@/components/leads/new-lead-context'
 import { LeadCard } from '@/components/pipeline/LeadCard'
+import { PipelineTasks } from '@/components/queue/PipelineTasks'
 import { SearchBox, TypeChips } from '@/components/pipeline/PipelineParts'
 import { useBoardFiles, type BoardFile } from '@/lib/api/board'
 import { todayIso } from '@/lib/dates'
@@ -20,7 +21,7 @@ const PER_STAGE = 4
 const isActive = (f: BoardFile) => f.stage !== 'closed' && f.stage !== 'lost' && f.stage !== 'nurture'
 
 /**
- * The pipeline overview (Connor, 2026-11-13): full width. Totals, search and
+ * The pipeline overview (Connor, 2026-11-13), the home screen since 2026-12-13: full width. Totals, search and
  * the lead-type chips at the top; Priority and On hold strips; one section per
  * pipeline with its stage columns (4 cards each, then "+N more" to the board);
  * Closed and Nurture tiles at the bottom.
@@ -57,6 +58,13 @@ export function PipelineOverviewPage() {
         </div>
         <span className="flex-1" />
         <SearchBox value={search} onChange={setSearch} placeholder="Search name, address, loan #, GF #" />
+        <PipelineTasks />
+        <Button variant="outline" asChild>
+          <Link to="/estimates">
+            <CalculatorIcon />
+            Estimates
+          </Link>
+        </Button>
         <Button variant="outline" asChild>
           <Link to="/pipeline/closings">
             <CalendarDaysIcon />
@@ -133,7 +141,7 @@ export function PipelineOverviewPage() {
 
       {/* Closed and Nurture keep their own pages */}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        <Tile to="/contacts?tab=closed" label="Closed" n={count('closed')} hint="Closed loans and production" />
+        <Tile to="/closed-loans" label="Closed" n={count('closed')} hint="Closed loans and production" />
         <Tile to="/pipeline/nurture" label="Nurture" n={count('nurture')} hint="Not ready yet; keep in touch" />
         <Tile to="/pipeline/lost" label="Lost" n={count('lost')} hint="Files marked lost, with the reason" />
       </div>

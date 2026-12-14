@@ -421,12 +421,12 @@ export function NewLeadDialog({ open, onOpenChange, preset = null }: { open: boo
             <ToggleChip label="Start prequal call after saving" pressed={startPrequal} onChange={setStartPrequal} />
             {ghl.data?.ready && <ToggleChip label="Add to GoHighLevel after saving" pressed={addToGhl} onChange={setAddToGhl} />}
             {ghl.data?.ready && <ToggleChip label="Text application link after saving" pressed={sendApplication} onChange={setSendApplication} />}
-            {!FEATURES.ghl && <ToggleChip label="Copy application link after saving" pressed={sendApplication} onChange={setSendApplication} />}
+            {!FEATURES.ghl && FEATURES.borrowerApplication && FEATURES.messageDrafts && <ToggleChip label="Copy application link after saving" pressed={sendApplication} onChange={setSendApplication} />}
           </div>
           {forOther && access.data?.ready && (
             <label className="flex cursor-pointer items-center gap-2 text-sm">
               <input type="checkbox" className="size-4 accent-primary" checked={notifyLo} onChange={(e) => setNotifyLo(e.target.checked)} />
-              Notify {firstOf(form.assignedLoId)} now (push + Today: "New lead added by {firstOf(myId)}")
+              Notify {firstOf(form.assignedLoId)} now (push + their Tasks: "New lead added by {firstOf(myId)}")
             </label>
           )}
 
@@ -434,12 +434,14 @@ export function NewLeadDialog({ open, onOpenChange, preset = null }: { open: boo
             <Button type="button" variant="outline" onClick={() => close(false)}>
               Cancel
             </Button>
-            <Button type="submit" variant="outline" disabled={createLead.isPending} onClick={() => (intakeAfter.current = false)}>
-              {createLead.isPending ? 'Saving…' : 'Save lead only'}
+            <Button type="submit" variant={FEATURES.intakeInterview ? 'outline' : 'default'} disabled={createLead.isPending} onClick={() => (intakeAfter.current = false)}>
+              {createLead.isPending ? 'Saving…' : FEATURES.intakeInterview ? 'Save lead only' : 'Save lead'}
             </Button>
-            <Button type="submit" disabled={createLead.isPending} onClick={() => (intakeAfter.current = true)}>
-              Save &amp; start intake interview →
-            </Button>
+            {FEATURES.intakeInterview && (
+              <Button type="submit" disabled={createLead.isPending} onClick={() => (intakeAfter.current = true)}>
+                Save &amp; start intake interview →
+              </Button>
+            )}
           </DialogFooter>
         </form>
       </DialogContent>

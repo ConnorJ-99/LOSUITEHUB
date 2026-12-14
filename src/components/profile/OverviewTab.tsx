@@ -27,6 +27,7 @@ import { ProposedUpdatesCard } from '@/components/pages/ProposedUpdatesCard'
 import { SendFormCard } from '@/components/pages/SendFormCard'
 import { ApplicationCard } from '@/components/applications/ApplicationCard'
 import { IntakeCard } from '@/components/intake/IntakeCard'
+import { TasksCard } from './TasksCard'
 import { FileAppointmentsCard } from '@/components/messages/AppointmentCards'
 import { SettlementCard } from '@/components/loanfile/SettlementCard'
 import { LeadTypePicker } from '@/components/pipeline/LeadTypePicker'
@@ -255,28 +256,29 @@ function OtherLoans({ loan }: { loan: LoanProfile }) {
 }
 
 /** The Loan info tab's parts (Connor, 2026-11-24). */
-export type LoanInfoPart = 'loan' | 'dates' | 'contacts'
+export type LoanInfoPart = 'loan' | 'dates' | 'property' | 'contacts'
 export const LOAN_INFO_PARTS: { id: LoanInfoPart; label: string }[] = [
   { id: 'loan', label: 'Loan info' },
   { id: 'dates', label: 'Dates' },
+  { id: 'property', label: 'Property' },
   { id: 'contacts', label: 'Contacts, insurance & title' },
 ]
 
 /**
  * The open file's Overview cards under the workflow steps (Connor, 2026-11-24):
- * drafts for this file, the application, intake, appointments, forms and other
- * loans. The loan's details live on the Loan info tab; the borrower portal card
- * is gone (MyHome took its place).
+ * tasks, suggestions waiting for a decision, appointments, forms and other
+ * loans. The loan's details live on Loan info & dates.
  */
 export function OverviewCards({ loan }: { loan: LoanProfile }) {
   return (
     <div className="long-cards grid items-start gap-3 2xl:col-span-2 2xl:grid-cols-2">
       <div className="min-w-0 space-y-3">
+      <TasksCard loanId={loan.id} organizationId={loan.organizationId} />
       <ActionQueueCard loan={loan} />
-      <ApplicationCard loan={loan} />
+      {FEATURES.borrowerApplication && <ApplicationCard loan={loan} />}
       </div>
       <div className="min-w-0 space-y-3">
-      <IntakeCard loanId={loan.id} />
+      {FEATURES.intakeInterview && <IntakeCard loanId={loan.id} />}
       <FileAppointmentsCard loanId={loan.id} />
       {FEATURES.pages && <SendFormCard loan={loan} />}
       <WebFormsCard loan={loan} />
@@ -293,7 +295,7 @@ export function OverviewCards({ loan }: { loan: LoanProfile }) {
  * and one Save bar, shown in three parts: the loan, its dates, and the
  * contacts with the title company and insurance agent.
  */
-export function LoanInfoTab({ loan, onGoToTab, part, onPart, dates }: { /** The deadlines and achievements, under the dates form. */ dates?: React.ReactNode; loan: LoanProfile; onGoToTab: (tab: 'notes' | 'properties' | 'estimates') => void; part: LoanInfoPart; onPart: (p: LoanInfoPart) => void }) {
+export function LoanInfoTab({ loan, onGoToTab, part, onPart, dates, property }: { /** The homes on the file. */ property?: React.ReactNode; /** The deadlines and achievements, under the dates form. */ dates?: React.ReactNode; loan: LoanProfile; onGoToTab: (tab: 'notes' | 'properties' | 'estimates') => void; part: LoanInfoPart; onPart: (p: LoanInfoPart) => void }) {
   const properties = useProperties(loan.id)
   const estimates = useEstimates(loan.id)
   const activeEstimates = (estimates.data ?? []).filter((e) => !e.archivedAt)
@@ -563,11 +565,11 @@ export function LoanInfoTab({ loan, onGoToTab, part, onPart, dates }: { /** The 
                       pressed={loan.details.crossCollateral}
                       onChange={(on) => updateDetails.mutate({ crossCollateral: on }, { onSuccess: () => toast.success(on ? 'Cross-collateral on' : 'Cross-collateral off'), onError: (e) => toast.error(e.message) })}
                     />
-                    <p className="mt-1.5 text-xs text-muted-foreground">Several properties secure this loan; pick them on the Properties tab.</p>
+                    <p className="mt-1.5 text-xs text-muted-foreground">Several properties secure this loan; pick them under Property.</p>
                   </div>
                   {loan.details.crossCollateral && (
                     <>
-                      <CurrencyInput label="Combined value" value={result.value} readOnly hint={`${result.otherCollateralCount + 1} properties (Properties tab)`} span={2} />
+                      <CurrencyInput label="Combined value" value={result.value} readOnly hint={`${result.otherCollateralCount + 1} properties (Property)`} span={2} />
                       <PercentInput label="CLTV" value={result.cltv} readOnly hint="Mortgages that stay, over the combined value" span={2} />
                     </>
                   )}
@@ -634,6 +636,8 @@ export function LoanInfoTab({ loan, onGoToTab, part, onPart, dates }: { /** The 
           )}
 
           {part === 'dates' && dates}
+
+          {part === 'property' && property}
 
           {part === 'contacts' && (
             <>

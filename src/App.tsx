@@ -11,6 +11,8 @@ import { AuthProvider } from '@/lib/auth/AuthProvider'
 import { useAuth } from '@/lib/auth/context'
 import { ComponentLibraryPage } from '@/pages/ComponentLibraryPage'
 import { ContactsPage } from '@/pages/ContactsPage'
+import { ClosedLoansPage } from '@/pages/ClosedLoansPage'
+import { ReportsPage } from '@/pages/ReportsPage'
 import { TodayPage } from '@/pages/TodayPage'
 import { LoanFileGalleryPage } from '@/pages/LoanFileGalleryPage'
 import { LendersPage } from '@/pages/LendersPage'
@@ -19,9 +21,7 @@ import { LoanPage } from '@/pages/LoanPage'
 import { IntakePage } from '@/pages/IntakePage'
 import { MatrixImportPage } from '@/pages/MatrixImportPage'
 import { ProductUpdatePage } from '@/pages/ProductUpdatePage'
-import { BusinessMetricsPage } from '@/pages/BusinessMetricsPage'
 import { NurtureDashboardPage } from '@/pages/NurtureDashboardPage'
-import { ClosedRegisterPage } from '@/pages/ClosedRegisterPage'
 import { LoginPage } from '@/pages/LoginPage'
 import { PipelinePage } from '@/pages/PipelinePage'
 import { ClosingCalendarPage } from '@/pages/ClosingCalendarPage'
@@ -58,11 +58,13 @@ function NotOnTeam() {
   return (
     <div className="flex min-h-svh items-center justify-center bg-muted/40 p-4">
       <div className="w-full max-w-sm space-y-3 rounded-xl border bg-card p-6 text-center shadow-soft">
-        <h1 className="text-lg font-bold tracking-tight">This is a MyHome account</h1>
-        <p className="text-sm text-muted-foreground">MPS-HQ is for the MPS Mortgage team. To see your loan, go to MyHome.</p>
-        <a href="/myhome" className="flex h-10 items-center justify-center rounded-lg bg-primary text-sm font-semibold text-primary-foreground">
-          Go to MyHome
-        </a>
+        <h1 className="text-lg font-bold tracking-tight">{FEATURES.myHome ? 'This is a MyHome account' : 'This login is not on the team'}</h1>
+        <p className="text-sm text-muted-foreground">MPS-HQ is for the MPS Mortgage team. {FEATURES.myHome ? 'To see your loan, go to MyHome.' : 'For your loan, please contact your loan officer.'}</p>
+        {FEATURES.myHome && (
+          <a href="/myhome" className="flex h-10 items-center justify-center rounded-lg bg-primary text-sm font-semibold text-primary-foreground">
+            Go to MyHome
+          </a>
+        )}
         <button type="button" onClick={() => void signOut()} className="text-sm font-medium text-primary underline">
           Sign out
         </button>
@@ -72,7 +74,7 @@ function NotOnTeam() {
   )
 }
 
-// A switched-off feature's address goes to Today (LOS cleanup, 2026-12-10: see src/lib/features.ts).
+// A switched-off feature's address goes home: the Pipeline, or Today when it's on (src/lib/features.ts).
 const offOr = (on: boolean, element: ReactNode) => (on ? element : <Navigate to="/" replace />)
 
 const router = createBrowserRouter([
@@ -81,7 +83,7 @@ const router = createBrowserRouter([
   {
     element: <AuthGate />,
     children: [
-      { index: true, element: <TodayPage /> },
+      { index: true, element: FEATURES.today ? <TodayPage /> : <Navigate to="/pipeline" replace /> },
       { path: 'inbox', element: offOr(FEATURES.inbox, <InboxPage />) },
       { path: 'pipeline', element: <PipelineOverviewPage /> },
       { path: 'pipeline/purchase', element: <PipelineBoardPage /> },
@@ -90,23 +92,27 @@ const router = createBrowserRouter([
       { path: 'pipeline/closings', element: <ClosingCalendarPage /> },
       { path: 'nurture', element: offOr(FEATURES.nurtureAutomation, <NurtureDashboardPage />) },
       { path: 'pipeline/:pipelineId', element: <PipelinePage /> },
-      { path: 'contacts', element: <ContactsPage /> },
-      { path: 'partners', element: <PartnersPage /> },
+      { path: 'contacts', element: FEATURES.contactsList ? <ContactsPage /> : <Navigate to="/closed-loans" replace /> },
+      { path: 'closed-loans', element: <ClosedLoansPage /> },
+      { path: 'partners', element: offOr(FEATURES.partnerCenter, <PartnersPage />) },
       { path: 'pages', element: offOr(FEATURES.pages, <PagesPage />) },
       { path: 'pages/open-house/new', element: offOr(FEATURES.pages, <NewOpenHousePage />) },
       { path: 'pages/:pageId', element: offOr(FEATURES.pages, <PageBuilderPage />) },
       { path: 'pages/:pageId/submissions', element: offOr(FEATURES.pages, <PageSubmissionsPage />) },
       { path: 'assistant', element: offOr(FEATURES.assistant, <AssistantPage />) },
       { path: 'loans/:loanId', element: <LoanPage /> },
-      { path: 'loans/:loanId/intake', element: <IntakePage /> },
+      { path: 'loans/:loanId/intake', element: offOr(FEATURES.intakeInterview, <IntakePage />) },
       { path: 'product-search', element: <ProductSearchPage /> },
+      // Estimates is the Quick Quote until the Estimate and Comparison modes join it (step 3, 2026-12-13); old links keep working.
+      { path: 'estimates', element: <QuickQuotePage /> },
       { path: 'quick-quote', element: <QuickQuotePage /> },
-      { path: 'quick-links', element: <QuickLinksPage /> },
+      { path: 'quick-links', element: offOr(FEATURES.quickLinks, <QuickLinksPage />) },
       { path: 'admin/lenders', element: <LendersPage /> },
       { path: 'admin/lenders/imports/:importId', element: <MatrixImportPage /> },
       { path: 'admin/lenders/updates/:updateId', element: <ProductUpdatePage /> },
-      { path: 'closed-register', element: <ClosedRegisterPage /> },
-      { path: 'admin/metrics', element: <BusinessMetricsPage /> },
+      { path: 'reports', element: <ReportsPage /> },
+      { path: 'closed-register', element: <Navigate to="/reports?tab=register" replace /> },
+      { path: 'admin/metrics', element: <Navigate to="/reports?tab=production" replace /> },
       { path: 'refi-watch/benchmarks', element: offOr(FEATURES.refiWatch, <RefiBenchmarksPage />) },
       { path: 'settings', element: <SettingsPage /> },
       { path: 'dev/components', element: <ComponentLibraryPage /> },

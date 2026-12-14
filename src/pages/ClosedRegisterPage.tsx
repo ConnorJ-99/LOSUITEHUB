@@ -53,7 +53,6 @@ export function ClosedRegisterPage() {
   return (
     <>
       <PageHeader
-        eyebrow="Production"
         title="Closed loan register"
         description={`Operational register, Arive remains the loan record of record. ${seesAll ? 'Every closed loan.' : 'Your closed loans.'} Counted on the funding date (else the closing date).`}
         action={

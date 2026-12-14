@@ -86,7 +86,7 @@ function RuleDialog({ initial, phase8, onClose }: { initial: RuleDraft; phase8: 
             <Select label="Asked for when" value={r.condition} options={CONDITION_OPTIONS} onChange={set('condition')} />
           )}
           <Input label="Short wording" value={r.shortText} onChange={set('shortText')} required hint="Used inside sentences, e.g. in a text: “pay stubs (last 30 days)”" />
-          <TextArea label="Full wording" value={r.fullText} onChange={set('fullText')} required rows={2} hint="Used in emails and on the Documents tab checklist." />
+          <TextArea label="Full wording" value={r.fullText} onChange={set('fullText')} required rows={2} hint="Used in emails and on the conditions checklist." />
           <Select label="Document type" value={r.kind} options={KIND_OPTIONS} onChange={set('kind')} hint="Uploads of this type can be matched to the request." />
         </FormGrid>
         <ToggleChip label="Ask for this" pressed={r.active} onChange={set('active')} />
