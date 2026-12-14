@@ -199,9 +199,10 @@ export const CHIPS: readonly { id: ChipId; label: string }[] = [
 export const isChip = (v: string | null): v is ChipId => CHIPS.some((c) => c.id === v)
 export const matchesChip = (f: Pick<CardFile, 'purpose' | 'onHoldAt'>, chip: ChipId) => (chip === 'all' ? true : chip === 'hold' ? !!f.onHoldAt : purposePipeline(f.purpose) === chip)
 
-export type SortId = 'days' | 'name' | 'amount' | 'stage' | 'closing'
+export type SortId = 'days' | 'latest' | 'name' | 'amount' | 'stage' | 'closing'
 export const SORTS: readonly { id: SortId; label: string }[] = [
   { id: 'days', label: 'Days in stage' },
+  { id: 'latest', label: 'Latest' },
   { id: 'stage', label: 'Stage' },
   { id: 'amount', label: 'Amount' },
   { id: 'closing', label: 'Closing date' },
@@ -213,6 +214,8 @@ export function sortFiles<F extends ViewFile>(files: F[], by: SortId, now: Date)
   const place = (f: F) => COLUMNS.findIndex((c) => c.id === columnOf(f, now))
   const oldest = (a: F, b: F) => a.stageChangedAt.localeCompare(b.stageChangedAt)
   return [...files].sort((a, b) => {
+    // The newest files first, by when they came in.
+    if (by === 'latest') return b.createdAt.localeCompare(a.createdAt)
     if (by === 'name') return a.name.localeCompare(b.name)
     if (by === 'amount') return (amountOf(b).value ?? -1) - (amountOf(a).value ?? -1) || oldest(a, b)
     if (by === 'stage') return place(a) - place(b) || oldest(a, b)

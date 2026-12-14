@@ -431,7 +431,7 @@ export function LoanInfoTab({ loan, onGoToTab, part, onPart, dates, property }: 
   // Seller concessions against the loan type's limit (FHA 6%, VA 4%, conventional by LTV, 2% investment).
   const concessionCap = concessionLimit(form.mortgageType, form.occupancy, form.purchasePrice, subject?.estimatedValue ?? null, form.loanAmount)
   const overConcessions = !!concessionCap && !concessionCap.approximate && (form.sellerCredits ?? 0) > concessionCap.maxAmount
-  const concessionHint = concessionCap ? `Max ${formatPercent(concessionCap.maxPct)} (${formatCurrency(concessionCap.maxAmount)})${concessionCap.approximate ? ' + normal closing costs' : ''}` : 'Same as the Contract tab and 1003'
+  const concessionHint = concessionCap ? `Max ${formatPercent(concessionCap.maxPct)} (${formatCurrency(concessionCap.maxAmount)})${concessionCap.approximate ? ' + normal closing costs' : ''}` : 'Same as the contract terms and 1003'
   const giftHint =
     giftRows.length > 1 ? `${giftRows.length} gifts on the 1003: edit them there` : form.occupancy === 'investment' ? 'Not allowed on investment homes (most programs)' : 'Cash gift on the 1003 (counts toward the down payment)'
 
@@ -622,7 +622,7 @@ export function LoanInfoTab({ loan, onGoToTab, part, onPart, dates, property }: 
           )}
 
           {part === 'dates' && (
-            <Card title="Dates" description={purpose === 'purchase' ? 'These are the same dates as on the Contract tab.' : undefined}>
+            <Card title="Dates" description={purpose === 'purchase' ? 'These are the same dates as in the contract terms (AI Assistant tab).' : undefined}>
               <FormGrid>
                 <DateInput label="Closing date" value={form.closingDate} onChange={set('closingDate')} span={2} />
                 {purpose === 'purchase' && (

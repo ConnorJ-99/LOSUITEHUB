@@ -41,7 +41,7 @@ export function ClosingCalendarPage() {
       </Link>
       <PageHeader
         title="Closing calendar"
-        description="Closing dates from the Contract tab on purchases and Loan info & dates on refis."
+        description="Closing dates from the contract (AI Assistant tab) on purchases and Loan info & dates on refis."
         action={
           <div className="flex items-center gap-1">
             <Button variant="outline" size="icon-sm" aria-label="Previous month" onClick={() => setMonth(shiftMonth(month, -1))}>
@@ -102,7 +102,7 @@ export function ClosingCalendarPage() {
 
           {thisMonth.length === 0 ? (
             <Card>
-              <EmptyState icon={CalendarDaysIcon} title={`No closings in ${monthLabel(month)}`} description="Add a closing date on a file's Contract tab (purchase) or Overview tab (refi) and it shows here." />
+              <EmptyState icon={CalendarDaysIcon} title={`No closings in ${monthLabel(month)}`} description="Add a closing date on a file's AI Assistant tab, under Contract (purchase) or Overview tab (refi) and it shows here." />
             </Card>
           ) : (
             <ul className="space-y-2">

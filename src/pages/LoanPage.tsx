@@ -7,7 +7,6 @@ import {
   ClipboardListIcon,
   RotateCcwIcon,
   ChevronDownIcon,
-  FileSignatureIcon,
   FileTextIcon,
   FileUpIcon,
   FolderIcon,
@@ -20,6 +19,7 @@ import {
   PencilIcon,
   SearchXIcon,
   SmartphoneIcon,
+  SparklesIcon,
   StarIcon,
   Trash2Icon,
   TriangleAlertIcon,
@@ -35,7 +35,6 @@ import { ClosedLoanCard } from '@/components/closed/ClosedLoanCard'
 import { LoansTab } from '@/components/closed/LoansTab'
 import { MyHomeTab } from '@/components/myhome/MyHomeTab'
 import { ConditionsTab } from '@/components/conditions/ConditionsTab'
-import { ContractTab } from '@/components/contract/ContractTab'
 import { DocumentsTab } from '@/components/documents/DocumentsTab'
 import { RequestDocumentsHost, openRequestDocuments } from '@/components/documents/RequestDocumentsHost'
 import { EditLeadDialog } from '@/components/leads/EditLeadDialog'
@@ -58,7 +57,7 @@ import { ClosingDisclosureCard } from '@/components/closing/ClosingDisclosureCar
 import { TasksCard } from '@/components/profile/TasksCard'
 import { PropertiesTab } from '@/components/profile/PropertiesTab'
 import { FEATURES } from '@/lib/features'
-import { IncomeTab } from '@/components/income/IncomeTab'
+import { AiAssistantTab } from '@/components/loanfile/AiAssistantTab'
 import { AchievementStrip, LoanDatesCard } from '@/components/loanfile/LoanDates'
 import { TeamMemberDialog } from '@/components/partners/TeamMemberDialog'
 import { UrlaTab } from '@/components/urla/UrlaTab'
@@ -88,15 +87,15 @@ import { useFileRole } from '@/lib/api/fileRole'
 import type { PipelineStage } from '@/lib/pipeline/stages'
 import { canProcess } from '@/lib/team/secondaryRoles'
 
-const SECTIONS = ['overview', 'loaninfo', 'prequal', '1003', 'income', 'contract', 'documents', 'notes', 'messages', 'properties', 'letters', 'loans', 'conditions', 'myhome'] as const
+const SECTIONS = ['overview', 'loaninfo', 'prequal', '1003', 'ai', 'documents', 'notes', 'messages', 'properties', 'letters', 'loans', 'conditions', 'myhome'] as const
 type Section = (typeof SECTIONS)[number]
 // Messages is off with the Inbox (2026-12-10) and MyHome with its switch (2026-12-13); their old ?tab= links open the Overview.
 const switchedOn = (ids: Section[]) => ids.filter((id) => (id !== 'messages' || FEATURES.inbox) && (id !== 'myhome' || FEATURES.myHome))
-const READY: Section[] = switchedOn(['overview', 'loaninfo', '1003', 'income', 'contract', 'documents', 'notes', 'messages', 'properties', 'letters', 'loans', 'conditions', 'myhome'])
+const READY: Section[] = switchedOn(['overview', 'loaninfo', '1003', 'ai', 'documents', 'notes', 'messages', 'properties', 'letters', 'loans', 'conditions', 'myhome'])
 // A file in Nurture shows the nurture view and no lender, pricing, estimate or closing tabs (Connor, 2026-11-16).
 const NURTURE_SECTIONS: Section[] = switchedOn(['overview', 'myhome', '1003', 'documents', 'notes', 'messages', 'properties'])
 /** A closed file drops Contract, Conditions and Letters (Connor, 2026-12-13); Documents is its Files tab. */
-const CLOSED_SECTIONS: Section[] = switchedOn(['overview', 'myhome', 'loaninfo', '1003', 'income', 'documents', 'loans', 'notes', 'messages'])
+const CLOSED_SECTIONS: Section[] = switchedOn(['overview', 'myhome', 'loaninfo', '1003', 'ai', 'documents', 'loans', 'notes', 'messages'])
 
 /** Team roles shown in the header, in order. The loan officer is the file's Assigned LO. */
 const TEAM: { role: TeamRole | 'loan_officer'; label: string; group: string; purchaseOnly?: boolean; company?: boolean }[] = [
@@ -212,11 +211,13 @@ function LoanFileWorkspace({ loan }: { loan: LoanProfile }) {
   // The Prequal tab is part of the 1003 now (Connor, 2026-11-16), so old ?tab=prequal links open the 1003.
   // The home is a part of Loan info & dates (Connor, 2026-12-13), so ?tab=properties opens it there; Nurture keeps its own tab.
   const toProperty = tab === 'properties' && loan.stage !== 'nurture'
-  const param = (toProperty ? 'loaninfo' : tab === 'conditions' ? 'documents' : tab === 'prequal' ? '1003' : tab) as Section | null
+  // Income and Contract are one tab, AI Assistant (Connor, 2026-12-14); ?tab=income and ?tab=contract open it at that part.
+  const aiPart = tab === 'income' || tab === 'contract' ? tab : null
+  const param = (aiPart ? 'ai' : toProperty ? 'loaninfo' : tab === 'conditions' ? 'documents' : tab === 'prequal' ? '1003' : tab) as Section | null
   const toConditions = tab === 'conditions'
   const closedFile = loan.stage === 'closed'
   const nurtureFile = loan.stage === 'nurture'
-  const section: Section = param && READY.includes(param) && ((param !== 'contract' && param !== 'letters') || isPurchase) && (!closedFile || CLOSED_SECTIONS.includes(param)) && (!nurtureFile || NURTURE_SECTIONS.includes(param)) ? param : 'overview'
+  const section: Section = param && READY.includes(param) && (param !== 'letters' || isPurchase) && (!closedFile || CLOSED_SECTIONS.includes(param)) && (!nurtureFile || NURTURE_SECTIONS.includes(param)) ? param : 'overview'
   const goTo = (next: string) => next === 'estimates' ? navigate(`/estimates?loan=${loan.id}`) : setSearchParams(next === 'overview' ? {} : { tab: next }, { replace: true })
 
   const name = fullName(loan.borrower)
@@ -296,9 +297,8 @@ function LoanFileWorkspace({ loan }: { loan: LoanProfile }) {
     // Everything about the loan on one screen: details, key dates, the home, title and insurance.
     ...(!nurtureFile ? [{ id: 'loaninfo', label: 'Loan info & dates', icon: ClipboardListIcon }] : []),
     { id: '1003', label: '1003', icon: FileTextIcon, marker: validation ? (missing1003 ? { type: 'count', value: missing1003 } : { type: 'complete' }) : undefined },
-    // The Income tab is put away for now (FEATURES.incomeReview); ?tab=income still opens it.
-    ...(FEATURES.incomeReview ? [{ id: 'income', label: 'Income', icon: CalculatorIcon }] : []),
-    ...(isPurchase ? [{ id: 'contract', label: 'Contract', icon: FileSignatureIcon }] : []),
+    // The income and contract readers on one page (Connor, 2026-12-14).
+    { id: 'ai', label: 'AI Assistant', icon: SparklesIcon },
     { id: 'documents', label: closedFile ? 'Files' : 'Conditions', icon: FolderIcon, marker: closedFile ? undefined : loan.conditions.total && loan.conditions.cleared < loan.conditions.total ? { type: 'count', value: loan.conditions.total - loan.conditions.cleared } : loan.conditions.total ? { type: 'complete' } : undefined },
     ...(isPurchase ? [{ id: 'letters', label: 'Letters', icon: MailIcon }] : []),
     { id: 'notes', label: 'Notes', icon: NotebookPenIcon },
@@ -335,7 +335,7 @@ function LoanFileWorkspace({ loan }: { loan: LoanProfile }) {
     onClick: (() => {
       // Open files keep the loan's figures on Loan info; the closing date is on its Dates part.
       const to = f.tab === 'overview' && nav.some((n) => n.id === 'loaninfo') ? 'loaninfo' : f.tab
-      if (!to || (to !== 'estimates' && !nav.some((n) => n.id === to))) return undefined
+      if (!to || (to !== 'estimates' && !nav.some((n) => n.id === (to === 'income' || (to === 'contract' && !closedFile) ? 'ai' : to)))) return undefined
       return to === 'loaninfo' && f.label === 'Est. closing' ? () => setSearchParams({ tab: 'loaninfo', part: 'dates' }, { replace: true }) : () => goTo(to)
     })(),
   }))
@@ -580,8 +580,7 @@ function LoanFileWorkspace({ loan }: { loan: LoanProfile }) {
             />
           )}
           {section === '1003' && <UrlaTab loan={loan} validation={validation} onCompleteFields={() => setCompleting(true)} />}
-          {section === 'income' && <IncomeTab loan={loan} />}
-          {section === 'contract' && <ContractTab loan={loan} />}
+          {section === 'ai' && <AiAssistantTab loan={loan} contract={isPurchase && !closedFile} scrollTo={aiPart} />}
           {section === 'letters' && isPurchase && <LettersTab loan={loan} />}
           {section === 'documents' && (
             <div className="space-y-3">

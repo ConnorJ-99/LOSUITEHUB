@@ -85,6 +85,8 @@ describe('filters and order', () => {
   it('days in stage: past the deadline first', () => {
     const list = [file({ id: 'shopping', stage: 'pre_approved', stageChangedAt: ago(43) }), file({ id: 'late', stageChangedAt: ago(19) }), file({ id: 'new', stageChangedAt: ago(2) })]
     expect(sortFiles(list, 'days', now).map((f) => f.id)).toEqual(['late', 'shopping', 'new'])
+    const came = [file({ id: 'older', createdAt: ago(9), stageChangedAt: ago(0) }), file({ id: 'newest', createdAt: ago(1), stageChangedAt: ago(1) }), file({ id: 'oldest', createdAt: ago(30) })]
+    expect(sortFiles(came, 'latest', now).map((f) => f.id)).toEqual(['newest', 'older', 'oldest'])
     expect(sortFiles(list, 'stage', now).map((f) => f.id)).toEqual(['late', 'new', 'shopping'])
   })
 })
