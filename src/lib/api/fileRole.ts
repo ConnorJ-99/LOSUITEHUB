@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '@/lib/auth/context'
-import { db } from './client'
+import { db, keys, unwrap } from './client'
 import { filePermissions, fileRoleFor, type FileRole } from '@/lib/auth/fileRole'
 import { useLoanFile } from './loanfile'
 import { useLoan } from './loans'
@@ -65,6 +65,19 @@ export function useFileRoleOnly(loanId: string) {
       const r = await db().rpc('file_role', { loan: loanId })
       // Before the file roles script has run there are no file roles: treat it as yours.
       return r.error ? 'lo' : ((r.data as FileRole | null) ?? null)
+    },
+  })
+}
+
+/** Who processes each file you can see (the pipeline's active loan cards). */
+export function useProcessorNames() {
+  return useQuery({
+    queryKey: [...keys.pipeline, 'processors'],
+    queryFn: async () => {
+      const rows = unwrap<{ loan_id: string; name: string | null; person: { full_name: string | null } | null }[]>(
+        await db().from('loan_team_members').select('loan_id, name, person:profiles!loan_team_members_profile_id_fkey ( full_name )').eq('role', 'processor'),
+      )
+      return new Map(rows.map((r) => [r.loan_id, r.person?.full_name ?? r.name ?? '']))
     },
   })
 }

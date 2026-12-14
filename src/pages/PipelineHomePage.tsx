@@ -1,0 +1,523 @@
+import { useEffect, useMemo, useState } from 'react'
+import { Link, useSearchParams } from 'react-router'
+import { DndContext, DragOverlay, KeyboardSensor, MouseSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
+import { AlertTriangleIcon, ChevronDownIcon, PlusIcon, SearchIcon } from 'lucide-react'
+import { toast } from 'sonner'
+import { cn } from 'cn'
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { EmptyState } from '@/components/shared'
+import { ApplicationLinkButton } from '@/components/applications/ApplicationLinkButton'
+import { useNewLead } from '@/components/leads/new-lead-context'
+import { Amount, CardMenu, FileCard, Tag, type PipelineFile } from '@/components/pipeline/FileCard'
+import { useStageChanger } from '@/components/pipeline/useStageChanger'
+import { PipelineTasks } from '@/components/queue/PipelineTasks'
+import { useBoardFiles } from '@/lib/api/board'
+import { useProcessingFiles, useProcessorNames } from '@/lib/api/fileRole'
+import { useOpenTasks, useToggleTask } from '@/lib/api/tasks'
+import { todayIso } from '@/lib/dates'
+import { formatCompactCurrency } from '@/lib/format'
+import { matchesLoanNumber } from '@/lib/loans/numbers'
+import { boardStats, cardType, matchesQuick, matchesSearch, sortCards } from '@/lib/pipeline/card'
+import { LEAD_TYPES, type LeadTypeId } from '@/lib/pipeline/leadType'
+import type { PipelineStage } from '@/lib/pipeline/stages'
+import {
+  CHIPS,
+  columnInfo,
+  columnOf,
+  dropOn,
+  isActive,
+  isChip,
+  limitsLine,
+  matchesChip,
+  needsAttention,
+  nextStep,
+  shortDay,
+  SORTS,
+  sortFiles,
+  stageAge,
+  TABS,
+  typeLine,
+  type Attention,
+  type ChipId,
+  type ColumnId,
+  type SortId,
+  type TabId,
+  type ViewColumn,
+} from '@/lib/pipeline/views'
+
+type Extra = 'priority' | 'late' | 'closing_month' | 'expiring' | 'processing'
+const EXTRAS: { id: Extra; label: string }[] = [
+  { id: 'priority', label: 'Priority files' },
+  { id: 'late', label: 'Past the stage deadline' },
+  { id: 'closing_month', label: 'Closing this month' },
+  { id: 'expiring', label: 'Pre-approval expires in 14 days' },
+]
+
+/** Cards shown in a column before "+ N more". */
+const PER_COLUMN = 4
+const ATTENTION_SHOWN = 3
+
+/** Remembered on this device for the browser tab, so coming back from a file lands on the same view. */
+function useRemembered<T extends string>(key: string, start: T, ok: (v: string) => boolean): [T, (v: T) => void] {
+  const [value, setValue] = useState<T>(() => {
+    try {
+      const saved = sessionStorage.getItem(key)
+      return saved && ok(saved) ? (saved as T) : start
+    } catch {
+      return start
+    }
+  })
+  const change = (v: T) => {
+    setValue(v)
+    try {
+      sessionStorage.setItem(key, v)
+    } catch {
+      // Not remembered; harmless.
+    }
+  }
+  return [value, change]
+}
+
+const control = 'inline-flex h-9 items-center gap-1 rounded-lg border bg-white px-3 text-[13px] hover:border-[#C9C6BE]'
+const controlTone = (on: boolean) => (on ? 'border-[#1F5FBF] font-semibold text-[#174A94]' : 'border-[#E6E4DF] text-[#3C4043]')
+
+/**
+ * The pipeline, the home screen (Connor's design, 2026-12-14): one page, Board
+ * or List. Totals, what needs attention today, then Origination, Loan
+ * fulfillment and Closing & post-closing with one card everywhere. Which column,
+ * status, next action and deadline a file has is in src/lib/pipeline/views.ts.
+ */
+export function PipelineHomePage() {
+  const board = useBoardFiles()
+  const processors = useProcessorNames()
+  const processing = useProcessingFiles()
+  const tasks = useOpenTasks()
+  const { openNewLead } = useNewLead()
+  const { requestChange, dialog } = useStageChanger()
+  const [params, setParams] = useSearchParams()
+  const [now] = useState(() => new Date())
+  const today = todayIso()
+
+  const [view, setView] = useRemembered<'board' | 'list'>('mpshq.pipe.view', 'board', (v) => v === 'board' || v === 'list')
+  const [tab, setTab] = useRemembered<TabId>('mpshq.pipe.tab', 'origination', (v) => TABS.some((t) => t.id === v))
+  const [chip, setChip] = useRemembered<ChipId>('mpshq.pipe.chip', 'all', isChip)
+  const [sort, setSort] = useRemembered<SortId>('mpshq.pipe.sort', 'days', (v) => SORTS.some((s) => s.id === v))
+  const [search, setSearch] = useState('')
+  const [lo, setLo] = useState('')
+  const [program, setProgram] = useState<LeadTypeId | ''>('')
+  const [extras, setExtras] = useState<Set<Extra>>(new Set())
+
+  // An old board's address (/pipeline/purchase) lands here with its type picked.
+  const asked = params.get('type')
+  useEffect(() => {
+    if (!isChip(asked)) return
+    setChip(asked)
+    setParams({}, { replace: true })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [asked])
+
+  const files = useMemo<PipelineFile[]>(
+    () => (board.files ?? []).map((f) => ({ ...f, openConditions: Math.max(0, f.loan.conditions.total - f.loan.conditions.cleared), processor: processors.data?.get(f.id) || null })),
+    [board.files, processors.data],
+  )
+  const active = useMemo(() => files.filter(isActive), [files])
+  const processingIds = useMemo(() => new Set((processing.data ?? []).map((p) => p.loanId)), [processing.data])
+
+  if (board.loading) return <p className="py-12 text-center text-sm text-muted-foreground">Loading the pipeline…</p>
+  if (board.error) return <EmptyState title="The pipeline could not load" description={board.error.message} />
+
+  const passes = (f: PipelineFile) =>
+    (matchesSearch(search, [f.name, f.address]) || matchesLoanNumber(search, f.loanNumbers)) &&
+    (!lo || f.loan.assignedLo?.id === lo) &&
+    (!program || cardType(f) === program) &&
+    (!extras.has('priority') || f.priority) &&
+    (!extras.has('late') || stageAge(f, now).over) &&
+    (!extras.has('closing_month') || matchesQuick(f, 'closing_month', now, today)) &&
+    (!extras.has('expiring') || matchesQuick(f, 'expiring', now, today)) &&
+    (!extras.has('processing') || processingIds.has(f.id))
+  const filtered = files.filter((f) => passes(f) && columnOf(f, now) !== null)
+  const shown = filtered.filter((f) => matchesChip(f, chip))
+  const shownActive = shown.filter(isActive)
+  const totals = boardStats(active, now, today)
+  const los = [...new Map(active.flatMap((f) => (f.loan.assignedLo ? [[f.loan.assignedLo.id, f.loan.assignedLo.name] as const] : []))).entries()].sort((a, b) => a[1].localeCompare(b[1]))
+  const attention = needsAttention(active, [...(tasks.data?.values() ?? [])].flat(), today, now)
+  const count = (s: PipelineStage) => files.filter((f) => f.stage === s).length
+  const current = TABS.find((t) => t.id === tab)!
+
+  const move = (f: PipelineFile, stage: PipelineStage) => void requestChange({ id: f.id, stage: f.stage, borrowerName: f.name, closingDate: f.closingDate }, stage)
+  const drop = (f: PipelineFile, to: ColumnId) => {
+    const r = dropOn(f, to, now)
+    if (!r) return
+    if ('why' in r) toast.info(r.why)
+    else move(f, r.stage)
+  }
+  const toggleExtra = (id: Extra) =>
+    setExtras((s) => {
+      const next = new Set(s)
+      if (!next.delete(id)) next.add(id)
+      return next
+    })
+  const extraChoices = [...EXTRAS, ...(processingIds.size ? [{ id: 'processing' as const, label: `Files I'm processing (${processingIds.size})` }] : [])]
+
+  const loMenu = (
+    <PickMenu label={los.find(([id]) => id === lo)?.[1] ?? 'Loan officer'} value={lo} all="All loan officers" onChange={setLo} options={los.map(([id, name]) => ({ id, label: name }))} />
+  )
+
+  return (
+    <div className="mx-auto flex max-w-[1600px] flex-col gap-4 pb-4 text-[#1F2328] md:px-3 md:pt-1">
+      {/* Title, Board or List, New file */}
+      <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
+        <div>
+          <h1 className="text-[28px] leading-tight font-bold tracking-[-0.02em]">Pipeline</h1>
+          <p className="mt-0.5 text-[14px] text-[#5F6368]">{view === 'board' ? 'Manage and track your loan files' : 'Every file in one table, for pipeline reviews, production meetings and assigning work'}</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button type="button" className={cn(control, 'h-10', controlTone(false))}>
+                More <ChevronDownIcon className="size-3.5" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-52">
+              {(
+                [
+                  ['/pipeline/closings', 'Closing calendar'],
+                  ['/estimates', 'Estimates'],
+                  ['/closed-loans', `Closed loans (${count('closed')})`],
+                  ['/pipeline/nurture', `Nurture (${count('nurture')})`],
+                  ['/pipeline/lost', `Lost (${count('lost')})`],
+                  ['/pipeline/all', 'All loans'],
+                ] as const
+              ).map(([to, label]) => (
+                <DropdownMenuItem key={to} asChild>
+                  <Link to={to}>{label}</Link>
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <ApplicationLinkButton />
+          <div role="group" aria-label="View" className="flex rounded-lg bg-[#EDECE8] p-[3px]">
+            {(['board', 'list'] as const).map((v) => (
+              <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)} className={cn('rounded-md px-3.5 py-[7px] text-[13px]', view === v ? 'bg-white font-semibold shadow-[0_1px_2px_rgba(0,0,0,0.06)]' : 'font-medium text-[#5F6368] hover:text-[#1F2328]')}>
+                {v === 'board' ? 'Board' : 'List'}
+              </button>
+            ))}
+          </div>
+          <button type="button" onClick={() => openNewLead()} className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-[#1F5FBF] px-4 text-[14px] font-semibold text-white hover:bg-[#174A94]">
+            <PlusIcon className="size-4" />
+            New file
+          </button>
+        </div>
+      </div>
+
+      {view === 'board' && (
+        <>
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <Figure label="Active files" value={String(totals.count)} />
+            <Figure label="Pipeline volume" value={formatCompactCurrency(totals.volume)} />
+            <Figure label="Closing this month" value={String(totals.closingThisMonth)} on={extras.has('closing_month')} onClick={() => toggleExtra('closing_month')} />
+            <Figure label="Priority files" value={String(active.filter((f) => f.priority).length)} on={extras.has('priority')} onClick={() => toggleExtra('priority')} />
+          </div>
+          <AttentionCard items={attention} />
+          <div role="tablist" aria-label="Pipeline" className="-mb-1 flex gap-1 overflow-x-auto border-b [scrollbar-width:none] border-[#E6E4DF]">
+            {TABS.map((t) => (
+              <button key={t.id} type="button" role="tab" aria-selected={t.id === tab} onClick={() => setTab(t.id)} className={cn('shrink-0 border-b-2 px-4 pt-1 pb-2 text-[14px] font-medium', t.id === tab ? 'border-[#1F5FBF] font-semibold text-[#1F2328]' : 'border-transparent text-[#5F6368] hover:text-[#1F2328]')}>
+                {t.label} <span className="font-normal text-[#80868B]">{shownActive.filter((f) => t.columns.some((c) => c.id === columnOf(f, now))).length}</span>
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+
+      {/* Filters */}
+      <div className="flex flex-wrap items-center gap-2">
+        {CHIPS.map((c) => {
+          const n = filtered.filter((f) => isActive(f) && matchesChip(f, c.id)).length
+          if (c.id === 'heloc' && !n && chip !== 'heloc') return null
+          return (
+            <button key={c.id} type="button" aria-pressed={chip === c.id} onClick={() => setChip(c.id)} className={cn('rounded-full border px-3 py-1.5 text-[13px]', chip === c.id ? 'border-[#1F2328] bg-[#1F2328] font-semibold text-white' : 'border-[#E6E4DF] bg-white hover:border-[#C9C6BE]')}>
+              {c.label} {n}
+            </button>
+          )
+        })}
+        <span className="flex-1" />
+        <label className="flex h-9 w-full items-center gap-2 rounded-lg border border-[#E6E4DF] bg-white px-3 focus-within:border-[#1F5FBF] sm:w-64">
+          <SearchIcon className="size-4 shrink-0 text-[#5F6368]" />
+          <input aria-label="Search files" title="Name, address, lender loan #, Arive # or GF #" placeholder="Search files…" value={search} onChange={(e) => setSearch(e.target.value)} className="w-full min-w-0 bg-transparent text-[13px] outline-none" />
+        </label>
+        {loMenu}
+        <PickMenu
+          label={LEAD_TYPES.find((t) => t.id === program)?.label ?? 'Program'}
+          value={program}
+          all="All programs"
+          onChange={(v) => setProgram(v as LeadTypeId | '')}
+          options={LEAD_TYPES.flatMap((t) => {
+            const n = active.filter((f) => cardType(f) === t.id).length
+            return n || t.id === program ? [{ id: t.id, label: `${t.label} (${n})` }] : []
+          })}
+        />
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button type="button" className={cn(control, controlTone(extras.size > 0))}>
+              Filters{extras.size > 0 && ` (${extras.size})`}
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-60">
+            {extraChoices.map((x) => (
+              <DropdownMenuCheckboxItem key={x.id} checked={extras.has(x.id)} onCheckedChange={() => toggleExtra(x.id)} onSelect={(e) => e.preventDefault()}>
+                {x.label}
+              </DropdownMenuCheckboxItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+        {view === 'list' && <PickMenu label={`Sort: ${SORTS.find((s) => s.id === sort)!.label}`} value={sort} onChange={(v) => setSort(v as SortId)} options={SORTS} plain />}
+      </div>
+
+      {view === 'board' ? (
+        <>
+          <p className="-my-1.5 text-[13px] text-[#5F6368]">{current.hint}</p>
+          <Columns key={tab} columns={current.columns} files={shown} now={now} full={tab !== 'origination'} showLo={los.length > 1} showAll={!!search.trim()} onDrop={drop} onMove={move} />
+          <p className="text-[12px] text-[#80868B]">Days in stage turn red only when a stage deadline is passed ({limitsLine()}).</p>
+        </>
+      ) : (
+        <FileTable files={sortFiles(shownActive, sort, now)} total={active.length} now={now} onMove={move} />
+      )}
+      {dialog}
+    </div>
+  )
+}
+
+function Figure({ label, value, on, onClick }: { label: string; value: string; on?: boolean; onClick?: () => void }) {
+  const inside = (
+    <>
+      <span className="block text-[13px] text-[#5F6368]">{label}</span>
+      <span className="block text-[26px] leading-tight font-bold tracking-[-0.02em] tabular-nums">{value}</span>
+    </>
+  )
+  const style = cn('rounded-xl border bg-white px-5 py-3 text-left', on ? 'border-[#1F5FBF] ring-1 ring-[#1F5FBF]' : 'border-[#E6E4DF]')
+  if (!onClick) return <div className={style}>{inside}</div>
+  return (
+    <button type="button" aria-pressed={on} onClick={onClick} title={on ? 'Show every file' : 'Show only these'} className={cn(style, 'hover:border-[#C9C6BE]')}>
+      {inside}
+    </button>
+  )
+}
+
+function PickMenu({ label, value, all, options, onChange, plain = false }: { label: string; value: string; all?: string; options: readonly { id: string; label: string }[]; onChange: (v: string) => void; plain?: boolean }) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button type="button" className={cn(control, controlTone(!plain && !!value))}>
+          {label} <ChevronDownIcon className="size-3.5" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-52">
+        <DropdownMenuRadioGroup value={value} onValueChange={onChange}>
+          {all && <DropdownMenuRadioItem value="">{all}</DropdownMenuRadioItem>}
+          {options.map((o) => (
+            <DropdownMenuRadioItem key={o.id} value={o.id}>
+              {o.label}
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+const WHEN = { red: 'text-[#C2362F]', amber: 'text-[#8A5300]', grey: 'text-[#5F6368]' }
+
+function AttentionCard({ items }: { items: Attention[] }) {
+  const [all, setAll] = useState(false)
+  const rows = all ? items : items.slice(0, ATTENTION_SHOWN)
+  return (
+    <section aria-labelledby="attention" className="rounded-xl border border-[#E6E4DF] bg-white px-5 py-3">
+      <div className="flex items-baseline justify-between gap-3">
+        <h2 id="attention" className="text-[15px] font-semibold">
+          Needs attention today
+        </h2>
+        <PipelineTasks link />
+      </div>
+      {items.length === 0 && <p className="pt-1 text-[13px] text-[#5F6368]">Nothing due, and no file is past its stage deadline.</p>}
+      <ul className={cn('mt-2', all && 'max-h-[340px] overflow-y-auto')}>
+        {rows.map((a) => (
+          <AttentionRow key={a.key} item={a} />
+        ))}
+      </ul>
+      {items.length > ATTENTION_SHOWN && (
+        <button type="button" onClick={() => setAll((x) => !x)} className="border-t border-[#EFEEEA] pt-2 text-[13px] text-[#5F6368] hover:text-[#1F2328]">
+          {all ? 'Show fewer' : `+ ${items.length - ATTENTION_SHOWN} more`}
+        </button>
+      )}
+    </section>
+  )
+}
+
+function AttentionRow({ item: a }: { item: Attention }) {
+  const toggle = useToggleTask(a.loanId)
+  const done = () =>
+    toggle.mutate(
+      { id: a.taskId!, done: true },
+      {
+        onSuccess: () => toast.success(`Done: ${a.what}`, { action: { label: 'Undo', onClick: () => toggle.mutate({ id: a.taskId!, done: false }) } }),
+        onError: (e) => toast.error(e.message),
+      },
+    )
+  return (
+    <li className="flex items-center gap-3 border-t border-[#EFEEEA] py-2 text-[14px]">
+      {a.taskId ? (
+        <button type="button" disabled={toggle.isPending} onClick={done} aria-label={`Mark done: ${a.what}`} title="Mark this task done" className="size-[18px] shrink-0 rounded-full border border-[#9AA0A6] hover:border-[#1F5FBF] hover:bg-[#EAF1FB]" />
+      ) : (
+        <AlertTriangleIcon className={cn('size-[18px] shrink-0 p-px', WHEN[a.tone])} aria-label="From the file's dates" />
+      )}
+      <Link to={`/loans/${a.loanId}`} className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 md:grid-cols-[190px_minmax(0,1fr)_auto_110px]">
+        <span className="truncate font-semibold hover:underline">{a.name}</span>
+        <span className="truncate text-[#3C4043] max-md:order-last max-md:col-span-2 max-md:text-[13px]">{a.what}</span>
+        <span className="rounded-full bg-[#F1F0EC] px-2.5 py-0.5 text-[12px] text-[#5F6368] max-md:hidden">{a.stage}</span>
+        <span className={cn('text-right text-[13px] font-semibold', WHEN[a.tone])}>{a.when}</span>
+      </Link>
+    </li>
+  )
+}
+
+interface ColumnProps {
+  files: PipelineFile[]
+  now: Date
+  full: boolean
+  showLo: boolean
+  /** Searching: every match shows, none behind "+ N more". */
+  showAll: boolean
+  onMove: (f: PipelineFile, stage: PipelineStage) => void
+}
+
+function Columns({ columns, files, onDrop, ...rest }: ColumnProps & { columns: ViewColumn[]; onDrop: (f: PipelineFile, to: ColumnId) => void }) {
+  const [activeId, setActiveId] = useState<string | null>(null)
+  const sensors = useSensors(
+    useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
+    // Phones: press and hold to drag, so a swipe still scrolls.
+    useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } }),
+    useSensor(KeyboardSensor, { keyboardCodes: { start: ['Space'], cancel: ['Escape'], end: ['Space'] } }),
+  )
+  const dragged = activeId ? files.find((f) => f.id === activeId) : undefined
+  const end = ({ active, over }: DragEndEvent) => {
+    setActiveId(null)
+    const f = files.find((x) => x.id === active.id)
+    if (f && over) onDrop(f, over.id as ColumnId)
+  }
+  return (
+    <DndContext sensors={sensors} onDragStart={({ active }) => setActiveId(String(active.id))} onDragCancel={() => setActiveId(null)} onDragEnd={end}>
+      <div className={cn('grid items-start gap-4 md:grid-cols-2', columns.length === 4 ? 'xl:grid-cols-4' : columns.length === 3 && 'xl:grid-cols-3')}>
+        {columns.map((c) => (
+          <Column key={c.id} column={c} files={sortCards(files.filter((f) => columnOf(f, rest.now) === c.id))} {...rest} />
+        ))}
+      </div>
+      <DragOverlay>{dragged ? <FileCard file={dragged} now={rest.now} full={rest.full} showLo={rest.showLo} className="shadow-lg" /> : null}</DragOverlay>
+    </DndContext>
+  )
+}
+
+function Column({ column, files, now, full, showLo, showAll, onMove }: ColumnProps & { column: ViewColumn }) {
+  const { setNodeRef, isOver } = useDroppable({ id: column.id })
+  const [open, setOpen] = useState(false)
+  const rows = open || showAll ? files : files.slice(0, PER_COLUMN)
+  return (
+    <section ref={setNodeRef} aria-label={column.label} className={cn('flex min-w-0 flex-col gap-2 rounded-xl bg-[#EFEEEA] p-3', isOver && 'ring-2 ring-[#1F5FBF]/50')}>
+      <div className="flex items-center justify-between px-1">
+        <h2 className="text-[13px] font-semibold">{column.label}</h2>
+        <span className="rounded-full bg-white px-2 py-0.5 text-[12px] text-[#5F6368] tabular-nums">{files.length}</span>
+      </div>
+      {files.length === 0 && <p className="rounded-[10px] border border-dashed border-[#CFCCC4] py-4 text-center text-[13px] text-[#80868B]">No files</p>}
+      {rows.map((f) => (
+        <DraggableCard key={f.id} file={f} now={now} full={full} showLo={showLo} onMove={(s) => onMove(f, s)} />
+      ))}
+      {!showAll && files.length > PER_COLUMN && (
+        <button type="button" onClick={() => setOpen((x) => !x)} className="px-1 py-0.5 text-left text-[13px] text-[#5F6368] hover:text-[#1F2328]">
+          {open ? 'Show fewer' : `+ ${files.length - PER_COLUMN} more`}
+        </button>
+      )}
+    </section>
+  )
+}
+
+function DraggableCard(props: { file: PipelineFile; now: Date; full: boolean; showLo: boolean; onMove: (stage: PipelineStage) => void }) {
+  const { listeners, setNodeRef, isDragging } = useDraggable({ id: props.file.id })
+  return (
+    <div ref={setNodeRef} {...listeners} className="touch-manipulation">
+      <FileCard {...props} dragging={isDragging} />
+    </div>
+  )
+}
+
+function FileTable({ files, total, now, onMove }: { files: PipelineFile[]; total: number; now: Date; onMove: (f: PipelineFile, stage: PipelineStage) => void }) {
+  const head = 'bg-[#FAFAF8] px-4 py-2.5 text-[12px] font-semibold text-[#5F6368]'
+  const cell = 'px-4 py-2.5'
+  return (
+    <>
+      <div className="overflow-x-auto rounded-xl border border-[#E6E4DF] bg-white">
+        <table className="w-full min-w-[940px] table-fixed text-left text-[14px]">
+          <thead>
+            <tr>
+              <th scope="col" className={cn(head, 'w-[22%]')}>Borrower</th>
+              <th scope="col" className={cn(head, 'w-[13%]')}>Stage</th>
+              <th scope="col" className={cn(head, 'w-[13%] text-right')}>Amount</th>
+              <th scope="col" className={cn(head, 'w-[26%]')}>Next action</th>
+              <th scope="col" className={cn(head, 'w-[11%] text-right')}>Days in stage</th>
+              <th scope="col" className={cn(head, 'w-[15%]')}>LO</th>
+            </tr>
+          </thead>
+          <tbody>
+            {files.map((f) => {
+              const age = stageAge(f, now)
+              const column = columnInfo(columnOf(f, now)!)
+              const origination = TABS[0].columns.some((c) => c.id === column.id)
+              return (
+                <tr key={f.id} className="border-t border-[#EFEEEA] hover:bg-[#FAFAF8]">
+                  <th scope="row" className={cn(cell, 'font-normal')}>
+                    <Link to={`/loans/${f.id}`} className="block truncate font-semibold hover:underline">
+                      {f.name}
+                    </Link>
+                    <span className="block truncate text-[12px] text-[#5F6368]">
+                      {typeLine(f)}
+                      {f.priority && ' · Priority'}
+                    </span>
+                  </th>
+                  <td className={cell}>
+                    <Tag tone={f.onHoldAt ? 'amber' : origination ? 'grey' : 'blue'}>{f.onHoldAt ? `${column.label} · on hold` : column.label}</Tag>
+                  </td>
+                  <td className={cn(cell, 'text-right font-semibold tabular-nums')}>
+                    <Amount file={f} />
+                  </td>
+                  <td className={cn(cell, 'truncate')} title={nextStep(f)}>
+                    {nextStep(f)}
+                    {f.closingDate && !origination && <span className="block text-[12px] text-[#5F6368]">Closing {shortDay(f.closingDate)}</span>}
+                  </td>
+                  <td className={cn(cell, 'text-right tabular-nums', age.over ? 'font-semibold text-[#C2362F]' : 'text-[#5F6368]')} title={age.limit ? `The stage's deadline is ${age.limit} days` : undefined}>
+                    {age.days}
+                  </td>
+                  <td className={cell}>
+                    <span className="flex items-center justify-between gap-2">
+                      <span className="truncate">{f.loan.assignedLo?.name.split(/\s+/)[0] ?? 'Unassigned'}</span>
+                      <CardMenu file={f} now={now} onMove={(s) => onMove(f, s)} inline />
+                    </span>
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+        {files.length === 0 && <p className="py-8 text-center text-[13px] text-[#80868B]">No files match</p>}
+      </div>
+      <p className="text-[13px] text-[#5F6368]">
+        Showing {files.length} of {total} files
+      </p>
+    </>
+  )
+}

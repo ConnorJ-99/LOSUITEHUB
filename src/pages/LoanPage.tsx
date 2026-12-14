@@ -222,6 +222,9 @@ function LoanFileWorkspace({ loan }: { loan: LoanProfile }) {
   const name = fullName(loan.borrower)
   // The back link returns to the board this file shows on (Purchase, In Process, Nurture...).
   const home = pipelineFor(loan)
+  // Nurture and Lost have their own pages; every other file goes back to the pipeline as it was left.
+  const ownPage = home === 'nurture' || home === 'lost'
+  const backTo = ownPage ? `/pipeline/${home}` : '/pipeline'
   const today = todayIso()
   const ready = app.data && properties.data
   const summary = ready ? applicationSummary(loan, app.data!, properties.data) : null
@@ -373,7 +376,7 @@ function LoanFileWorkspace({ loan }: { loan: LoanProfile }) {
       {
         onSuccess: () => {
           toast.success(`${name}'s file deleted`)
-          navigate(home ? `/pipeline/${home}` : '/pipeline')
+          navigate(backTo)
         },
         onError: (e) => toast.error(e.message),
       },
@@ -388,8 +391,8 @@ function LoanFileWorkspace({ loan }: { loan: LoanProfile }) {
     <div className="file-page">
       <CompactHeader
         borrowerName={name}
-        backTo={closedFile ? '/closed-loans' : home ? `/pipeline/${home}` : '/pipeline'}
-        backLabel={closedFile ? 'Closed loans' : home ? pipelineInfo(home).label : 'Pipeline'}
+        backTo={closedFile ? '/closed-loans' : backTo}
+        backLabel={closedFile ? 'Closed loans' : ownPage ? pipelineInfo(home).label : 'Pipeline'}
         chips={
           <>
             <button

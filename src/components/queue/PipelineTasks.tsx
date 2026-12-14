@@ -19,12 +19,12 @@ import { priorityList, type PriorityItem } from '@/lib/queue/priorityList'
 import { buildToday } from '@/lib/queue/today'
 import { inWorkspace, waitingItems, type Viewer, type Workspace } from '@/lib/today/actionCenter'
 
-export function PipelineTasks() {
+export function PipelineTasks({ link = false }: { /** As "View all tasks" in the Needs attention card. */ link?: boolean }) {
   const { state } = useAuth()
-  return state.status === 'signedIn' ? <TasksButton user={state.user} /> : null
+  return state.status === 'signedIn' ? <TasksButton user={state.user} link={link} /> : null
 }
 
-function TasksButton({ user }: { user: CurrentUser }) {
+function TasksButton({ user, link }: { user: CurrentUser; link: boolean }) {
   const [open, setOpen] = useState(false)
   const pipeline = usePipeline()
   const data = useTodayData()
@@ -53,11 +53,17 @@ function TasksButton({ user }: { user: CurrentUser }) {
 
   return (
     <>
-      <Button variant="outline" onClick={() => setOpen(true)} title={late ? 'Some tasks are overdue' : 'Your tasks and loan deadlines'}>
-        <ListTodoIcon />
-        Tasks
-        {count > 0 && <span className={cn('rounded-full px-1.5 text-xs font-semibold tabular-nums', late ? 'bg-destructive/10 text-destructive' : 'bg-muted text-foreground')}>{count}</span>}
-      </Button>
+      {link ? (
+        <button type="button" onClick={() => setOpen(true)} title={late ? 'Some tasks are overdue' : 'Your tasks and loan deadlines'} className="shrink-0 text-[13px] font-medium text-[#1F5FBF] hover:text-[#174A94] hover:underline">
+          View all tasks{count > 0 && ' (' + count + ')'}
+        </button>
+      ) : (
+        <Button variant="outline" onClick={() => setOpen(true)} title={late ? 'Some tasks are overdue' : 'Your tasks and loan deadlines'}>
+          <ListTodoIcon />
+          Tasks
+          {count > 0 && <span className={cn('rounded-full px-1.5 text-xs font-semibold tabular-nums', late ? 'bg-destructive/10 text-destructive' : 'bg-muted text-foreground')}>{count}</span>}
+        </Button>
+      )}
       {open && (
         <SideDrawer title="Tasks and deadlines" onClose={() => setOpen(false)} wide>
           {error && <p className="text-sm text-destructive">{error.message}</p>}

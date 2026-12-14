@@ -27,8 +27,7 @@ import { PipelinePage } from '@/pages/PipelinePage'
 import { ClosingCalendarPage } from '@/pages/ClosingCalendarPage'
 import { AssistantPage } from '@/pages/AssistantPage'
 import { InboxPage } from '@/pages/InboxPage'
-import { PipelineOverviewPage } from '@/pages/PipelineOverviewPage'
-import { PipelineBoardPage } from '@/pages/PipelineBoardPage'
+import { PipelineHomePage } from '@/pages/PipelineHomePage'
 import { PartnersPage } from '@/pages/PartnersPage'
 import { PageBuilderPage } from '@/pages/PageBuilderPage'
 import { PagesPage } from '@/pages/PagesPage'
@@ -85,10 +84,11 @@ const router = createBrowserRouter([
     children: [
       { index: true, element: FEATURES.today ? <TodayPage /> : <Navigate to="/pipeline" replace /> },
       { path: 'inbox', element: offOr(FEATURES.inbox, <InboxPage />) },
-      { path: 'pipeline', element: <PipelineOverviewPage /> },
-      { path: 'pipeline/purchase', element: <PipelineBoardPage /> },
-      { path: 'pipeline/refinance', element: <PipelineBoardPage /> },
-      { path: 'pipeline/heloc', element: <PipelineBoardPage /> },
+      { path: 'pipeline', element: <PipelineHomePage /> },
+      // The old boards by loan type: the one pipeline with that type picked (Connor's design, 2026-12-14).
+      { path: 'pipeline/purchase', element: <Navigate to="/pipeline?type=purchase" replace /> },
+      { path: 'pipeline/refinance', element: <Navigate to="/pipeline?type=refinance" replace /> },
+      { path: 'pipeline/heloc', element: <Navigate to="/pipeline?type=heloc" replace /> },
       { path: 'pipeline/closings', element: <ClosingCalendarPage /> },
       { path: 'nurture', element: offOr(FEATURES.nurtureAutomation, <NurtureDashboardPage />) },
       { path: 'pipeline/:pipelineId', element: <PipelinePage /> },
