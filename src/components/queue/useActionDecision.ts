@@ -19,6 +19,7 @@ import { scheduleLabel } from '@/lib/messaging/schedule'
 import { readNurtureContext } from '@/lib/nurture/followups'
 import { draftContactId } from '@/lib/queue/drafts'
 import { approvalNote, decisionFor, readDraft, readReviewLink, readTask, type ActionItem, type DraftMessage, type TaskSuggestion } from '@/lib/queue/today'
+import { siteOrigin } from '@/lib/siteUrl'
 
 /** The documents a drafted email carries (payload.documentIds). */
 function draftDocumentIds(payload: unknown): string[] {
@@ -45,7 +46,7 @@ export function useActionDecision(item: ActionItem, file: FileInfo, onDone: () =
   // Nurture check-ins (Connor, 2026-11-16) carry the plan's milestone.
   const nurture = readNurtureContext(item.payload)
   const read = item.kind === 'draft_message' ? readDraft(item.payload) : null
-  const draft = read && lead ? { ...read, body: fillLink(read.body, readLinkToken(item.payload), window.location.origin) } : read
+  const draft = read && lead ? { ...read, body: fillLink(read.body, readLinkToken(item.payload), siteOrigin()) } : read
   const task = item.kind === 'task_suggestion' ? readTask(item.payload) : null
   const review = readReviewLink(item.kind, item.payload)
   const ghl = useGhlStatus()

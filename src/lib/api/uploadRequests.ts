@@ -7,6 +7,7 @@ import type { ItemStatus } from '../../../supabase/functions/document-upload/rul
 import { db, keys, unwrap } from './client'
 import type { DocumentKind } from './documents'
 import type { ShareRecipient } from './estimateShares'
+import { siteOrigin } from '@/lib/siteUrl'
 
 // Custom document requests (UI pass Part 3): the catalog, presets, sending a
 // request (a link, checklist rows and draft messages; nothing sends), the
@@ -177,7 +178,7 @@ export async function sendDocumentRequest(v: SendRequestInput): Promise<{ url: s
   const asked = [...new Set([...plan.add, ...plan.reuse.map((r) => r.item)].map((i) => i.conditionId).filter((id): id is string => !!id))]
   if (asked.length) unwrap(await db().from('loan_conditions').update({ status: 'requested' }).in('id', asked).eq('status', 'outstanding').select('id'))
 
-  const url = uploadUrl(window.location.origin, token)
+  const url = uploadUrl(siteOrigin(), token)
   const items = [...plan.add, ...plan.reuse.map((r) => r.item)].map((i) => ({ label: i.label.trim(), instructions: i.instructions.trim(), info: isInfoItem(i.ruleKey) }))
   const m = uploadMessages({ firstName: v.borrower.firstName, loName: v.loName, url, items, dueOn: v.dueOn })
   const drafts = [

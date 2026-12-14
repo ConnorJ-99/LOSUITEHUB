@@ -5,6 +5,7 @@ import { Card, confirmAction } from '@/components/shared'
 import { useEstimateShares, useRevokeShare, type EstimateShare } from '@/lib/api/estimateShares'
 import { shareStatus, shareUrl, type ShareStatus } from '@/lib/estimates/share'
 import { asOfText } from '../../../supabase/functions/estimate-view/rules'
+import { siteOrigin } from '@/lib/siteUrl'
 
 const STATUS: Record<ShareStatus, { label: string; className: string }> = {
   not_opened: { label: 'Not opened', className: 'bg-muted text-muted-foreground' },
@@ -23,7 +24,7 @@ export function SharedEstimatesCard({ loanId, readOnly, folded }: { loanId: stri
 
   const copy = async (s: EstimateShare) => {
     try {
-      await navigator.clipboard.writeText(shareUrl(window.location.origin, s.token))
+      await navigator.clipboard.writeText(shareUrl(siteOrigin(), s.token))
       toast.success('Link copied')
     } catch {
       toast.error("Couldn't copy the link.")

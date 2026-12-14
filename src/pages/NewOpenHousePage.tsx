@@ -18,6 +18,7 @@ import { useFeeTemplates } from '@/lib/api/pricing'
 import { useAuth } from '@/lib/auth/context'
 import { blankProperty, estimatedHousing, openHouseSlugBase, openHouseTag, openHouseWhen, readProperty, refigure, type OpenHouseProperty } from '@/lib/pages/openHouse'
 import { fromTemplate, OPEN_HOUSE_TEMPLATE } from '@/lib/pages/templates'
+import { siteOrigin } from '@/lib/siteUrl'
 
 export function NewOpenHousePage() {
   const navigate = useNavigate()
@@ -109,7 +110,7 @@ export function NewOpenHousePage() {
     }
   }
 
-  const url = made ? `${window.location.origin}/p/${made.slug}` : ''
+  const url = made ? `${siteOrigin()}/p/${made.slug}` : ''
   const ready = !!address.trim() && !!price && step === 'details'
 
   return (

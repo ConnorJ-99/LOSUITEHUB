@@ -8,6 +8,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { FEATURES } from '@/lib/features'
 import { FunctionsHttpError } from '@supabase/supabase-js'
 import { db, unwrap } from './client'
+import { siteOrigin } from '@/lib/siteUrl'
 
 export interface MyHomeAccount {
   id: string
@@ -71,7 +72,7 @@ export function useSendMyHomeCode() {
       if (!FEATURES.ghl) throw new Error('GoHighLevel is switched off. Use Copy MyHome code.')
       unwrap(await db().rpc('invite_to_myhome', { p_contact_id: v.contactId, p_new_code: v.newCode ?? false }))
       const { data, error } = await db().functions.invoke<SendCodeResult>('ghl', {
-        body: { task: 'myhome_code', organizationId: v.organizationId, loanId: v.loanId, contactId: v.contactId, appUrl: window.location.origin },
+        body: { task: 'myhome_code', organizationId: v.organizationId, loanId: v.loanId, contactId: v.contactId, appUrl: siteOrigin() },
       })
       if (error) {
         const detail = error instanceof FunctionsHttpError ? await error.context.json().catch(() => null) : null
@@ -103,7 +104,7 @@ export function useCopyMyHomeCode() {
       if (error) throw new Error(/myhome_code_for_copy/.test(error.message) ? 'Run 20270317000000_myhome_code_copy.sql in Supabase first.' : error.message)
       const row = (data as { code: string; token: string }[] | null)?.[0]
       if (!row) throw new Error("The MyHome code couldn't be read.")
-      return myHomeCodeMessage(v.firstName, `${window.location.origin}/myhome?invite=${row.token}`, row.code)
+      return myHomeCodeMessage(v.firstName, `${siteOrigin()}/myhome?invite=${row.token}`, row.code)
     },
     onSettled: () => queryClient.invalidateQueries({ queryKey: ['myhomeAccounts'] }),
   })

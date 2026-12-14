@@ -8,6 +8,7 @@ import { newToken, sha256Hex } from '@/lib/documents/uploadRequests'
 import { myHomeInvite, numbersReady, portalInvite, portalUrl, readyLinkFor } from '@/lib/portal/messages'
 import { PORTAL_LINK_DAYS, type RequestStatus } from '../../../supabase/functions/document-upload/portal'
 import { db, keys, unwrap } from './client'
+import { siteOrigin } from '@/lib/siteUrl'
 
 const portalKey = (loanId: string) => ['portalLinks', loanId] as const
 const requestsKey = (loanId: string) => ['portalRequests', loanId] as const
@@ -36,7 +37,7 @@ export function usePortalLinks(loanId: string) {
       if (rows.length && !('kind' in rows[0])) return null
       return rows
         .filter((l) => l.kind === 'portal' && l.token)
-        .map((l) => ({ id: l.id!, contactId: l.contact_id!, token: l.token!, url: portalUrl(window.location.origin, l.token!), createdAt: l.created_at!, expiresAt: l.expires_at!, firstOpenedAt: l.first_opened_at, lastOpenedAt: l.last_opened_at }))
+        .map((l) => ({ id: l.id!, contactId: l.contact_id!, token: l.token!, url: portalUrl(siteOrigin(), l.token!), createdAt: l.created_at!, expiresAt: l.expires_at!, firstOpenedAt: l.first_opened_at, lastOpenedAt: l.last_opened_at }))
     },
   })
 }
@@ -57,7 +58,7 @@ export function useMakePortalLink(loanId: string) {
           .insert({ organization_id: v.organizationId, loan_id: loanId, contact_id: v.contactId, kind: 'portal', token, token_hash: await sha256Hex(token), expires_at: expiresAt })
           .select('id'),
       )
-      return portalUrl(window.location.origin, token)
+      return portalUrl(siteOrigin(), token)
     },
     onSettled: () => queryClient.invalidateQueries({ queryKey: portalKey(loanId) }),
   })
@@ -171,7 +172,7 @@ export function usePublishDocument(loanId: string) {
         )[0]
         // MyHome once they've signed in to it (before the MyHome script there's no table: the portal link).
         const account = await db().from('borrower_accounts').select('status').eq('contact_id', req.contact_id).maybeSingle()
-        const where = readyLinkFor(window.location.origin, { myhomeStatus: account.error ? null : ((account.data as { status: string } | null)?.status ?? null), portalToken: link?.token ?? null })
+        const where = readyLinkFor(siteOrigin(), { myhomeStatus: account.error ? null : ((account.data as { status: string } | null)?.status ?? null), portalToken: link?.token ?? null })
         if (!where || !person) continue
         const to: DraftTo = { organizationId: doc.organization_id, loanId, contactId: req.contact_id, name: `${person.first_name} ${person.last_name ?? ''}`.trim(), phone: person.sms_opted_out_at ? null : person.phone, email: person.email_opted_out_at ? null : person.email }
         const m = numbersReady({ firstName: person.first_name, loName: v.loName, url: where.url, address: req.address_line, myhome: where.myhome })

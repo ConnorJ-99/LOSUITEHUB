@@ -6,6 +6,7 @@ import { useDraftSignLink } from '@/lib/api/sign'
 import type { ShareRecipient } from '@/lib/api/estimateShares'
 import type { LoanProfile } from '@/lib/api/types'
 import { normEmail, signUrl } from '../../../supabase/functions/sign/rules'
+import { siteOrigin } from '@/lib/siteUrl'
 
 export interface NewSignLink {
   name: string
@@ -18,7 +19,7 @@ export interface NewSignLink {
 export function SignLinkRow({ loan, title, link, people }: { loan: LoanProfile; title: string; link: NewSignLink; people: ShareRecipient[] }) {
   const draft = useDraftSignLink(loan.id)
   const [done, setDone] = useState<string[]>([])
-  const url = signUrl(window.location.origin, link.token)
+  const url = signUrl(siteOrigin(), link.token)
   const person = people.find((p) => p.contactId === link.contactId)
   const save = (channel: 'text' | 'email') =>
     draft.mutate(

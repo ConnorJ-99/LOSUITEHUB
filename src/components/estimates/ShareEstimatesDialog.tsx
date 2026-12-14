@@ -17,6 +17,7 @@ import { MAX_SHARED, fillLink, shareExpiry, shareMessage, shareSnapshot, shareUr
 import { formatCurrency, formatPercent } from '@/lib/format'
 import type { EstimateData } from './useEstimateData'
 import type { useEstimatePdf } from './useEstimatePdf'
+import { siteOrigin } from '@/lib/siteUrl'
 
 type Channel = 'text' | 'email'
 
@@ -126,7 +127,7 @@ export function ShareEstimatesDialog({
         expiresAt: shareExpiry(n),
       })
       shareId = created.id
-      const body = fillLink(words.trim(), shareUrl(window.location.origin, created.token))
+      const body = fillLink(words.trim(), shareUrl(siteOrigin(), created.token))
       if (!FEATURES.ghl) {
         // Nothing is sent: the link stays open and the message is copied for the CRM.
         shareId = null

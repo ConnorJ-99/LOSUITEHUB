@@ -19,6 +19,7 @@ import { formatIsoDate, relativeTime } from '@/lib/dates'
 import { formatCurrency } from '@/lib/format'
 import { myHomeUrl } from '@/lib/portal/messages'
 import { REQUEST_STATUS_LABEL } from '../../../supabase/functions/document-upload/portal'
+import { siteOrigin } from '@/lib/siteUrl'
 
 const copy = (url: string) =>
   navigator.clipboard
@@ -159,7 +160,7 @@ export function MyHomeLine({
   const link = useLinkMyHomeAccount()
   const hasEmail = !!person.email
   const live = !!account && account.status !== 'off'
-  const url = myHomeUrl(window.location.origin)
+  const url = myHomeUrl(siteOrigin())
   const queue = (channel: 'text' | 'email') =>
     draft.mutate(
       { organizationId, loanId, contactId, name, phone: person.phone, email: person.email, firstName: person.firstName, loName, url, closed, channel },

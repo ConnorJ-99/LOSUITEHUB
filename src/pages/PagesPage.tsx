@@ -13,10 +13,11 @@ import { useCopyPage } from '@/lib/api/pagesPhase3'
 import { formatIsoDate, todayIso } from '@/lib/dates'
 import { ALL_TEMPLATES, blankPage, fromTemplate, PAGE_TYPE_LABEL, type PageTemplate, type PageType } from '@/lib/pages/templates'
 import { slugify } from '../../supabase/functions/page-submit/blocks'
+import { siteOrigin } from '@/lib/siteUrl'
 
 type Filter = 'all' | PageType | 'templates' | 'archived'
 
-export const pageAddress = (slug: string) => `${window.location.host}/p/${slug}`
+export const pageAddress = (slug: string) => `${new URL(siteOrigin()).host}/p/${slug}`
 
 export function StatusBadge({ status }: { status: PageRecord['status'] }) {
   return status === 'published' ? (

@@ -9,6 +9,7 @@ import { blankProperty, readProperty } from '@/lib/pages/openHouse'
 import { newBlockId } from '@/lib/pages/templates'
 import { finalBody, type Signer } from '../../../supabase/functions/assistant/followUp'
 import { slugify } from '../../../supabase/functions/page-submit/blocks'
+import { siteOrigin } from '@/lib/siteUrl'
 
 const explain = (m: string) => (/page_links|schema cache|template/.test(m) && /does not exist|schema cache|Could not find|check constraint/.test(m) ? 'Run the pages Phase 3 script (20261230000000_pages_phase3.sql) in Supabase first.' : m)
 
@@ -54,7 +55,7 @@ export function linkState(l: Pick<PageLink, 'submittedAt' | 'lastOpenedAt' | 're
   return l.lastOpenedAt ? 'opened' : 'sent'
 }
 
-export const linkUrl = (slug: string, token: string) => `${window.location.origin}/p/${slug}?t=${token}`
+export const linkUrl = (slug: string, token: string) => `${siteOrigin()}/p/${slug}?t=${token}`
 
 const linkKeys = (loanId: string) => ['pageLinks', loanId] as const
 

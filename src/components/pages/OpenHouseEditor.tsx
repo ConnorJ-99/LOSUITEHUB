@@ -14,6 +14,7 @@ import { uploadPageImage, useDraftOpenHouseThanks, usePageSubmissions } from '@/
 import { useOrganization, useProfile } from '@/lib/api/settings'
 import { estimatedHousing, type FinancingOption, type OpenHouseProperty } from '@/lib/pages/openHouse'
 import { todayIso } from '@/lib/dates'
+import { siteOrigin } from '@/lib/siteUrl'
 
 const money = (n: number) => `$${Math.round(n).toLocaleString('en-US')}`
 
@@ -248,7 +249,7 @@ export function FinancingTable({ property: p, onChange }: { property: OpenHouseP
 }
 
 export function LivePageCard({ slug, published }: { slug: string; published: boolean }) {
-  const url = `${window.location.origin}/p/${slug}`
+  const url = `${siteOrigin()}/p/${slug}`
   return (
     <Card title="Live page">
       <div className="space-y-2 text-sm">

@@ -40,6 +40,7 @@ import {
   type MapsTo,
   type PageSettings,
 } from '../../supabase/functions/page-submit/blocks'
+import { siteOrigin } from '@/lib/siteUrl'
 
 const SAVE_DELAY_MS = 800
 
@@ -453,7 +454,7 @@ function Builder({ page }: { page: PageRecord }) {
       if (ownerId && blocks.some((b) => b.type === 'lo_card')) await publishHeadshot(page.organizationId, ownerId)
       await save.mutateAsync({ id: page.id, patch: { status: 'published' } })
       setStatus('published')
-      const url = `${window.location.origin}/p/${slug}`
+      const url = `${siteOrigin()}/p/${slug}`
       await navigator.clipboard?.writeText(url).catch(() => null)
       toast.success('Published. The link is copied.', { description: url })
     } catch (e) {

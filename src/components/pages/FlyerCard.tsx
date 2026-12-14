@@ -11,6 +11,7 @@ import { fetchPublicPage, publicAssetUrl } from '@/lib/api/pages'
 import { useProfile } from '@/lib/api/settings'
 import { flyerFileName, flyerProblems, flyerView, type FlyerView } from '@/lib/documents/openHouseFlyer'
 import type { OpenHouseProperty } from '@/lib/pages/openHouse'
+import { siteOrigin } from '@/lib/siteUrl'
 
 /** Any image as a JPEG data URL (the PDF library can't read WebP or follow links itself). Null when it can't be read. */
 async function asJpeg(url: string | null | undefined): Promise<string | null> {
@@ -37,7 +38,7 @@ export async function makeFlyer(slug: string, property: OpenHouseProperty): Prom
   const [hero, loPhoto, agentPhoto] = await Promise.all([asJpeg(property.photos[0]), asJpeg(live.owner?.photoPath ? publicAssetUrl(live.owner.photoPath) : null), asJpeg(property.agentPhotoUrl)])
   const flyer: FlyerView = flyerView({
     property,
-    url: `${window.location.origin}/p/${slug}`,
+    url: `${siteOrigin()}/p/${slug}`,
     hero,
     lo: { name: live.owner?.name ?? null, nmls: live.owner?.nmls ?? null, phone: live.owner?.phone ?? null, email: live.owner?.email ?? null, photo: loPhoto },
     agent: live.agent ? { ...live.agent, photo: agentPhoto } : null,
@@ -54,7 +55,7 @@ export type FlyerAction = 'download' | 'share' | 'print'
 /** Makes the flyer and downloads, shares (the phone's share sheet) or prints it. */
 export async function flyerAction(kind: FlyerAction, slug: string, property: OpenHouseProperty, title: string) {
   const made = await makeFlyer(slug, property)
-  const url = `${window.location.origin}/p/${slug}`
+  const url = `${siteOrigin()}/p/${slug}`
   const file = new File([made.blob], made.name, { type: 'application/pdf' })
   if (kind === 'share' && navigator.canShare?.({ files: [file] })) {
     await navigator.share({ files: [file], title, text: `Open house: ${url}` }).catch(() => null)
@@ -88,7 +89,7 @@ export function FlyerCard({ slug, published, property, ownerId }: { slug: string
   const owner = useProfile(ownerId)
   const partners = usePartners()
   const [busy, setBusy] = useState<FlyerAction | null>(null)
-  const url = `${window.location.origin}/p/${slug}`
+  const url = `${siteOrigin()}/p/${slug}`
   const agent = partners.data?.find((p) => p.id === property.agentPartnerId) ?? null
   const problems = flyerProblems({ published, property, loNmls: owner.data?.nmls ?? null })
   const preview = flyerView({

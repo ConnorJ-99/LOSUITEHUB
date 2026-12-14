@@ -6,11 +6,12 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { standaloneApplyUrl } from '@/lib/api/applications'
 import { useAuth } from '@/lib/auth/context'
+import { siteOrigin } from '@/lib/siteUrl'
 
 export function ApplicationLinkButton({ size = 'default' }: { size?: 'default' | 'sm' }) {
   const { state } = useAuth()
   const email = state.status === 'signedIn' ? state.user.email || null : null
-  const url = standaloneApplyUrl(window.location.origin, email)
+  const url = standaloneApplyUrl(siteOrigin(), email)
   const copy = () =>
     navigator.clipboard
       ?.writeText(url)
