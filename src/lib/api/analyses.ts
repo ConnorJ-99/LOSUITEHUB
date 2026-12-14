@@ -6,8 +6,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { DocFlag, ReadField, ReadFieldKey } from '../../../supabase/functions/assistant/documentRead'
 import type { DocumentKind } from './documents'
+import { documentCostsKey } from './aiCosts'
 import { invokeAssistant } from './assistant'
 import { db, keys, unwrap } from './client'
+import { ensureDocumentText, type ReadProgress } from './documentPages'
 
 export type AnalysisStatus = 'queued' | 'analyzing' | 'ready' | 'needs_review' | 'failed'
 
@@ -124,13 +126,15 @@ export function useAddEmployerFromUpload(loanId: string) {
 }
 
 /**
- * "Analyze" on the Income tab: reads one document now (the assistant
- * function, task document_read_now) instead of waiting for the timer. A
- * document with no analysis yet gets one.
+ * "Analyze" on the Income tab: saves the document's text if it isn't yet
+ * (once), then has the assistant read that text now (the assistant function,
+ * task document_read_now) instead of waiting for the timer. A document with
+ * no analysis yet gets one.
  */
 export function useAnalyzeNow(loanId: string) {
-  return useAnalysisMutation(loanId, async (documentId: string) => {
+  return useAnalysisMutation(loanId, async ({ documentId, ...progress }: ReadProgress & { documentId: string }) => {
+    await ensureDocumentText(documentId, progress)
     const r = await invokeAssistant<{ status: AnalysisStatus; error: string | null }>({ task: 'document_read_now', documentId }, 'The document could not be read.')
     if (r.error) throw new Error(r.error)
-  })
+  }, [documentCostsKey(loanId)])
 }

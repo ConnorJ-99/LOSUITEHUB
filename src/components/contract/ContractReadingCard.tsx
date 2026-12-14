@@ -3,9 +3,12 @@ import { PencilIcon, SparklesIcon, TriangleAlertIcon, UndoIcon, UsersIcon } from
 import { toast } from 'sonner'
 import { cn } from 'cn'
 import { Button } from '@/components/ui/button'
+import { confirmScans, progressLabel } from '@/components/documents/readProgress'
 import { AiOffNote, AssistantLabel, Card, CurrencyInput, DateInput, NumberInput, Select, SourceQuote, ToggleChip, confirmAction } from '@/components/shared'
 import { YesNo } from '@/components/urla/parts'
 import { CONTRACT_FIELDS, type ContactRole, type ContractFieldKey } from '../../../supabase/functions/assistant/contract'
+import { costDetail, costLabel } from '@/lib/ai/cost'
+import { useDocumentCosts } from '@/lib/api/aiCosts'
 import { useAiStatus } from '@/lib/api/assistant'
 import { useApplyReading, useDiscardReading, useLatestReading, useReadContract, type ContractReadingRecord } from '@/lib/api/contract'
 import type { LoanProfile } from '@/lib/api/types'
@@ -107,7 +110,21 @@ function TermRow({ row, decision, onDecision }: { row: ReviewRow; decision: Deci
   )
 }
 
-function Review({ loan, app, reading, now }: { loan: LoanProfile; app: Application; reading: ContractReadingRecord; now: FileNow }) {
+/** What reading the contract and its addenda has cost so far. */
+function ContractCost({ loanId, documentIds }: { loanId: string; documentIds: string[] }) {
+  const costs = useDocumentCosts(loanId)
+  const mine = documentIds.flatMap((id) => costs.data?.get(id) ?? [])
+  if (!mine.length) return null
+  const sum = mine.reduce((a, c) => ({ scans: a.scans + c.scans, scannedPages: a.scannedPages + c.scannedPages, readings: a.readings + c.readings, total: a.total + c.total }))
+  return (
+    <span className="text-xs text-muted-foreground" title={costDetail(sum)}>
+      {' '}
+      AI cost so far: {costLabel(sum.total)}.
+    </span>
+  )
+}
+
+function Review({ loan, app, reading, now, documentIds }: { loan: LoanProfile; app: Application; reading: ContractReadingRecord; now: FileNow; documentIds: string[] }) {
   const [decisions, setDecisions] = useState<Decisions>(() => defaultDecisions(reading.fields, now))
   const apply = useApplyReading(loan.id)
   const discard = useDiscardReading(loan.id)
@@ -162,10 +179,13 @@ function Review({ loan, app, reading, now }: { loan: LoanProfile; app: Applicati
                 </li>
               ))}
             </ul>
-            <p className="text-xs text-muted-foreground">Adding these people to the file's team comes in the next part.</p>
+            <p className="text-xs text-muted-foreground">Once you apply the reading, add them to the file's team at the bottom of this tab.</p>
           </div>
         )}
         <div className="flex flex-wrap items-center justify-end gap-2 border-t pt-3">
+          <span className="mr-auto">
+            <ContractCost loanId={loan.id} documentIds={documentIds} />
+          </span>
           <Button variant="ghost" onClick={() => discard.mutate(reading, { onSuccess: () => toast.success('Reading set aside'), onError: (e) => toast.error(e.message) })} disabled={busy}>
             Set aside
           </Button>
@@ -182,13 +202,15 @@ function Review({ loan, app, reading, now }: { loan: LoanProfile; app: Applicati
  * The assistant's reading of the uploaded contract: a button to start one,
  * then the field-by-field review until it's applied or set aside.
  */
-export function ContractReadingCard({ loan, app, now, hasDocuments }: { loan: LoanProfile; app: Application; now: FileNow; hasDocuments: boolean }) {
+export function ContractReadingCard({ loan, app, now, documentIds }: { loan: LoanProfile; app: Application; now: FileNow; documentIds: string[] }) {
+  const hasDocuments = documentIds.length > 0
   const latest = useLatestReading(loan.id)
   const read = useReadContract(loan.id)
   const ai = useAiStatus()
   const reading = latest.data
+  const [progress, setProgress] = useState<string | null>(null)
 
-  if (reading?.status === 'pending_review') return <Review key={reading.id} loan={loan} app={app} reading={reading} now={now} />
+  if (reading?.status === 'pending_review') return <Review key={reading.id} loan={loan} app={app} reading={reading} now={now} documentIds={documentIds} />
   if (ai.data?.ready === false)
     return (
       <Card title="Read the contract with the assistant" action={<AssistantLabel />}>
@@ -197,23 +219,25 @@ export function ContractReadingCard({ loan, app, now, hasDocuments }: { loan: Lo
     )
 
   const start = () =>
-    read.mutate(undefined, {
+    read.mutate({ confirmScans, onPage: (done, total) => setProgress(progressLabel(done, total)) }, {
+      onSettled: () => setProgress(null),
       onSuccess: () => toast.success('Contract read. Review it below.'),
       onError: (e) => toast.error(e.message),
     })
   return (
-    <Card title="Read the contract with the assistant" description="It reads the uploaded contract and addenda and lists every term with a quote and page, for you to check before anything is saved." action={<AssistantLabel />}>
+    <Card title="Read the contract with the assistant" description="It saves the text of the contract and addenda once, then lists every term with a quote and page, for you to check before anything is saved." action={<AssistantLabel />}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-muted-foreground">
           {!hasDocuments
             ? 'Upload the executed contract first.'
             : reading
               ? `Last reading ${reading.status === 'applied' ? 'applied' : 'set aside'} ${reading.decidedAt ? formatIsoDate(reading.decidedAt.slice(0, 10)) : ''}.`
-              : 'Takes about a minute. The documents are sent to Claude (Anthropic) to read.'}
+              : 'Takes about a minute. Only the text goes to Claude (Anthropic), plus a picture of any scanned page the first time.'}
+          <ContractCost loanId={loan.id} documentIds={documentIds} />
         </p>
         <Button onClick={start} disabled={!hasDocuments || read.isPending}>
           <SparklesIcon />
-          {read.isPending ? 'Reading… (about a minute)' : reading ? 'Read again' : 'Read contract'}
+          {read.isPending ? (progress ?? 'Reading… (about a minute)') : reading ? 'Read again' : 'Read contract'}
         </Button>
       </div>
     </Card>

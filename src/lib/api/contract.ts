@@ -5,8 +5,10 @@ import type { Person, TaskPlanRow, TeamRoleFromContract } from '@/lib/contract/f
 import type { DraftMessage } from '@/lib/queue/today'
 import type { LoanDetails } from './types'
 import type { Application } from './urla'
+import { documentCostsKey } from './aiCosts'
 import { invokeAssistant } from './assistant'
 import { db, keys, unwrap } from './client'
+import { ensureDocumentText, type ReadProgress } from './documentPages'
 import { saveLoanDetails } from './loans'
 
 export type ReadingStatus = 'pending_review' | 'applied' | 'discarded'
@@ -77,15 +79,19 @@ export function useContractPeople(loanId: string) {
 function useRefreshReading(loanId: string) {
   const queryClient = useQueryClient()
   return () => {
-    for (const key of [keys.readings(loanId), keys.queue(loanId), keys.today, keys.loan(loanId), keys.application(loanId), keys.pipeline]) queryClient.invalidateQueries({ queryKey: key })
+    for (const key of [keys.readings(loanId), keys.queue(loanId), keys.today, keys.loan(loanId), keys.application(loanId), keys.pipeline, documentCostsKey(loanId)]) queryClient.invalidateQueries({ queryKey: key })
   }
 }
 
-/** Asks the assistant to read the uploaded contract. The reading waits for review; nothing on the file changes. */
+/** Saves the text of the contract and its addenda (once), then asks the assistant to read it. The reading waits for review; nothing on the file changes. */
 export function useReadContract(loanId: string) {
   const refresh = useRefreshReading(loanId)
   return useMutation({
-    mutationFn: () => invokeAssistant<{ extractionId: string }>({ task: 'contract_read', loanId }, 'The assistant could not read the contract.'),
+    mutationFn: async (progress: ReadProgress) => {
+      const docs = unwrap<{ id: string }[]>(await db().from('loan_documents').select('id').eq('loan_id', loanId).in('kind', ['purchase_contract', 'contract_addendum']).order('created_at'))
+      for (const d of docs) await ensureDocumentText(d.id, progress)
+      return invokeAssistant<{ extractionId: string }>({ task: 'contract_read', loanId }, 'The assistant could not read the contract.')
+    },
     onSettled: refresh,
   })
 }

@@ -36,9 +36,11 @@ interface Props {
   load?: () => Promise<Blob>
   /** A page's saved text, to point to words the PDF itself doesn't have (a scan). */
   savedPage?: (page: number) => Promise<{ source: PageSource; lines: PageLine[] } | null>
+  /** The same for a borrower's document, whose targets are figures the AI read. */
+  savedFigures?: Props['savedPage']
 }
 
-export function DocumentViewer({ doc, target, load, savedPage }: Props) {
+export function DocumentViewer({ doc, target, load, savedPage, savedFigures }: Props) {
   const isPdf = (doc.contentType ?? '').includes('pdf') || doc.fileName.toLowerCase().endsWith('.pdf')
   const [pdf, setPdf] = useState<Pdf | null>(null)
   const [imageUrl, setImageUrl] = useState<string | null>(null)
@@ -126,10 +128,13 @@ export function DocumentViewer({ doc, target, load, savedPage }: Props) {
       const exact = savedPage ? locatePieces(words, target.quote) : []
       const figure = savedPage ? null : findQuote(words, target.quote, target.value)
       const hits = figure ? [{ ...figure, from: 0, to: 1 }] : exact
-      if (!hits.length && savedPage) {
-        const saved = await savedPage(page)
+      const fromFile = savedPage ?? savedFigures
+      if (!hits.length && fromFile) {
+        const saved = await fromFile(page)
         if (cancelled) return
-        const at = saved ? locatePieces(saved.lines.map((l) => l[0]), target.quote) : []
+        const texts = saved?.lines.map((l) => l[0]) ?? []
+        const row = savedPage ? null : findQuote(texts, target.quote, target.value)
+        const at = savedPage ? locatePieces(texts, target.quote) : row ? [row] : []
         if (saved && at.length) {
           const lines = saved.lines.filter((_, i) => at.some((p) => i >= p.first && i <= p.last))
           setBoxes(lines.map(([, x, y, w, h]) => ({ left: x * viewport.width - 2, top: y * viewport.height - 2, width: w * viewport.width + 4, height: h * viewport.height + 4 })))

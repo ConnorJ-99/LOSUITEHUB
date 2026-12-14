@@ -256,7 +256,7 @@ function ContractTerms({ loan, saved }: { loan: LoanProfile; saved: TermsForm })
       <ContractReadingCard
         loan={loan}
         app={application}
-        hasDocuments={(docs.data ?? []).length > 0}
+        documentIds={(docs.data ?? []).map((d) => d.id)}
         now={{ details: loan.details, earnestMoney: saved.earnestMoney, propertyAddress }}
       />
       <FlagList flags={flags} ready={anyTerms} />

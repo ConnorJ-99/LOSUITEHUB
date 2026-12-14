@@ -8,7 +8,10 @@ import { useRef, useState } from 'react'
 import { AlertCircleIcon, CheckCircle2Icon, FileTextIcon, Loader2Icon, PlusIcon, ScanTextIcon, UploadIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
+import { confirmScans, progressLabel } from '@/components/documents/readProgress'
 import { Card, Select } from '@/components/shared'
+import { costDetail, costLabel } from '@/lib/ai/cost'
+import { useDocumentCosts } from '@/lib/api/aiCosts'
 import { useAnalyses, useAnalyzeNow, type Analysis } from '@/lib/api/analyses'
 import { useAiStatus } from '@/lib/api/assistant'
 import { ACCEPTED_TYPES, DOCUMENT_KIND_LABEL, useLoanDocuments, useUpdateDocument, useUploadDocument, type DocumentKind, type LoanDocument } from '@/lib/api/documents'
@@ -24,8 +27,8 @@ const KIND_OPTIONS = INCOME_DOC_KINDS.map((k) => ({ value: k, label: DOCUMENT_KI
 // The app's own PDFs are never income documents.
 const NOT_PULLABLE: string[] = ['preapproval_letter', 'fee_worksheet', 'loan_comparison', 'quick_quote', 'prequal_results', 'income_analysis', 'mismo_file']
 
-function StatusLine({ a, busy }: { a: Analysis | undefined; busy: boolean }) {
-  if (busy || a?.status === 'analyzing') return <span className="flex items-center gap-1 text-primary"><Loader2Icon className="size-3.5 animate-spin" /> Reading…</span>
+function StatusLine({ a, busy, progress }: { a: Analysis | undefined; busy: boolean; progress?: string }) {
+  if (busy || a?.status === 'analyzing') return <span className="flex items-center gap-1 text-primary"><Loader2Icon className="size-3.5 animate-spin" /> {progress ?? 'Reading…'}</span>
   if (!a) return <span className="text-muted-foreground">Not read yet</span>
   if (a.status === 'queued') return <span className="text-muted-foreground">Waiting to be read</span>
   if (a.status === 'failed') return <span className="flex items-center gap-1 text-destructive"><AlertCircleIcon className="size-3.5" /> Couldn't read it{a.lastError ? `: ${a.lastError}` : ''}</span>
@@ -72,6 +75,8 @@ export function IncomeDocuments({
   const [pullId, setPullId] = useState('')
   const [pullKind, setPullKind] = useState<DocumentKind>('paystub')
   const [reading, setReading] = useState<Set<string>>(new Set())
+  const [progress, setProgress] = useState<Record<string, string>>({})
+  const costs = useDocumentCosts(loan.id)
   const fail = (e: Error) => toast.error(e.message)
 
   const all = docs.data ?? []
@@ -82,18 +87,20 @@ export function IncomeDocuments({
 
   const read = (doc: LoanDocument) => {
     setReading((s) => new Set(s).add(doc.id))
-    analyze.mutate(doc.id, {
+    analyze.mutate({ documentId: doc.id, confirmScans, onPage: (done, total) => setProgress((p) => ({ ...p, [doc.id]: progressLabel(done, total) })) }, {
       onSuccess: () => {
         toast.success(`${doc.fileName} was read`)
         setReviewId(doc.id)
       },
       onError: fail,
-      onSettled: () =>
+      onSettled: () => {
+        setProgress(({ [doc.id]: _, ...rest }) => rest)
         setReading((s) => {
           const next = new Set(s)
           next.delete(doc.id)
           return next
-        }),
+        })
+      },
     })
   }
 
@@ -133,7 +140,7 @@ export function IncomeDocuments({
   return (
     <Card
       title="Income documents"
-      description="Pay stubs, W-2s, bank statements and tax returns. Analyze reads each one; Calculate income then fills draft worksheets from what was read."
+      description="Pay stubs, W-2s, bank statements and tax returns. Analyze saves each one's text once and reads it; Calculate income then fills draft worksheets from what was read."
     >
       {analyses.data === null && <p className="mb-2 text-xs text-muted-foreground">Reading documents turns on once the document analyses database script has run.</p>}
       {ai.data && !ai.data.ready && <p className="mb-2 text-xs text-muted-foreground">Reading documents turns on once the AI key is added in Supabase. Until then, type the figures into a worksheet.</p>}
@@ -144,6 +151,7 @@ export function IncomeDocuments({
           {mine.map((d) => {
             const a = analyses.data?.get(d.id)
             const busy = reading.has(d.id)
+            const cost = costs.data?.get(d.id)
             return (
               <li key={d.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm first:pt-0 last:pb-0">
                 <FileTextIcon className="size-4 shrink-0 text-muted-foreground" />
@@ -151,9 +159,14 @@ export function IncomeDocuments({
                   <p className="truncate font-medium text-primary hover:underline">{d.fileName}</p>
                   <p className="text-xs">
                     <span className="text-muted-foreground">{DOCUMENT_KIND_LABEL[d.kind]} · </span>
-                    <StatusLine a={a} busy={busy} />
+                    <StatusLine a={a} busy={busy} progress={progress[d.id]} />
                   </p>
                 </button>
+                {cost && (
+                  <span className="shrink-0 text-xs text-muted-foreground" title={costDetail(cost)}>
+                    AI {costLabel(cost.total)}
+                  </span>
+                )}
                 {analyses.data !== null && aiReady && (
                   <Button size="xs" variant="outline" disabled={busy || a?.status === 'analyzing'} onClick={() => read(d)}>
                     <ScanTextIcon />

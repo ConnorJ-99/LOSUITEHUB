@@ -28,7 +28,7 @@ import {
   type TemplateFact,
 } from './followUp.ts'
 import { NOTES_SCHEMA, NOTES_SYSTEM_PROMPT, normalizeNotes } from './callNotes.ts'
-import { CONTRACT_FIELDS, CONTRACT_SCHEMA, CONTRACT_SYSTEM_PROMPT, CONTRACT_USER_PROMPT, MAX_READ_BYTES, normalizeReading } from './contract.ts'
+import { CONTRACT_FIELDS, CONTRACT_SCHEMA, CONTRACT_SYSTEM_PROMPT, CONTRACT_USER_PROMPT, normalizeReading } from './contract.ts'
 import { CD_SCHEMA, CD_SYSTEM_PROMPT, CD_USER_PROMPT, MAX_CD_BYTES, normalizeCdReading } from './closingDisclosure.ts'
 import { MATRIX_FORMAT_PROMPT, MATRIX_SYSTEM_PROMPT, MATRIX_USER_PROMPT, MAX_MATRIX_BYTES, normalizeMatrixReading, parseJsonReply } from './matrix.ts'
 import { SCENARIO_SCHEMA, SCENARIO_SYSTEM_PROMPT, normalizeScenarioRead } from './scenarioRead.ts'
@@ -43,7 +43,8 @@ import { ASSESSMENT_MODEL, ASSESSMENT_SCHEMA, ASSESSMENT_SYSTEM, buildAssessment
 import { FILL_SCHEMA, FILL_SYSTEM, buildFillPrompt, readFill } from './summaryFill.ts'
 import { MAX_TRANSLATE_CHARS, TRANSLATE_MODEL, TRANSLATE_SCHEMA, TRANSLATE_SYSTEM, buildTranslatePrompt, readTranslation, type TranslateDirection } from './translate.ts'
 import { READINESS_MODEL, READINESS_SCHEMA, READINESS_SYSTEM, buildReadinessPrompt, normalizeReadinessPlan, type ReadinessFacts } from './readinessPlan.ts'
-import { DOC_READ_SCHEMA, DOC_READ_SYSTEM_PROMPT, DOC_READ_USER_PROMPT, documentFlags, normalizeDocReading, statusFor, type FlagJob } from './documentRead.ts'
+import { MAX_TEXT_CHARS, SAVED_TEXT_NOTE, SCAN_SYSTEM_PROMPT, textOfDocuments, quoteFinder, redactLines, textProblem, type SavedPage, type TextLine } from './documentText.ts'
+import { DOC_READ_SCHEMA, DOC_READ_SYSTEM_PROMPT, DOC_READ_USER_PROMPT, READ_FIELDS, documentFlags, normalizeDocReading, statusFor, type FlagJob } from './documentRead.ts'
 
 /** Drafts use Sonnet (approved by Connor): fast and inexpensive for short messages. */
 const MODEL = 'claude-sonnet-5-5'
@@ -235,6 +236,7 @@ Deno.serve(async (request) => {
     if (task === 'guideline_page_read') return await handleGuidelinePageRead(db, body, userId, apiKey)
     if (task === 'guideline_answer') return await handleGuidelineAnswer(db, body, userId, apiKey)
     if (task === 'product_update_read') return await handleProductUpdateRead(db, body, userId, apiKey)
+    if (task === 'document_page_read') return await handleDocumentPageRead(db, body, userId, apiKey)
     if (task === 'document_read_now') return await handleDocumentReadNow(db, body, apiKey)
     if (task === 'readiness_plan') return await handleReadinessPlan(db, body, userId, apiKey)
     if (task === 'reply_suggest') return await handleReplySuggest(db, body, userId, apiKey)
@@ -362,6 +364,30 @@ function base64(bytes: Uint8Array): string {
   return btoa(binary)
 }
 
+/**
+ * Documents as one text, from what was saved when each was first read. Throws
+ * a UserError when one isn't saved yet, has scanned pages waiting or is too long.
+ */
+async function savedText(db: SupabaseClient, files: { id: string; file_name: string }[]): Promise<string> {
+  const docs: { fileName: string; pages: SavedPage[] }[] = []
+  for (const f of files) {
+    const pages: SavedPage[] = []
+    // The database hands back at most 1,000 rows at a time.
+    for (let from = 0; ; from += 1000) {
+      const r = await db.from('document_pages').select('page, source, lines').eq('document_id', f.id).order('page').range(from, from + 999)
+      if (r.error) throw new Error(`Could not open the saved text of ${f.file_name}: ${r.error.message}`)
+      pages.push(...((r.data ?? []) as SavedPage[]))
+      if ((r.data ?? []).length < 1000) break
+    }
+    const problem = textProblem(pages)
+    if (problem) throw new UserError(`${f.file_name}: ${problem}`)
+    docs.push({ fileName: f.file_name, pages })
+  }
+  const text = textOfDocuments(docs)
+  if (text.length > MAX_TEXT_CHARS) throw new UserError("That's too many pages to read in one go. Upload only the pages that matter.")
+  return text
+}
+
 async function handleContractRead(db: SupabaseClient, body: unknown, userId: string, apiKey: string) {
   const loanId = (body as { loanId?: unknown } | null)?.loanId
   if (typeof loanId !== 'string' || !UUID.test(loanId)) return reply(400, { error: 'Missing or invalid loan.' })
@@ -376,29 +402,23 @@ async function handleContractRead(db: SupabaseClient, body: unknown, userId: str
   if (files.length === 0) return reply(400, { error: 'Upload the executed contract first.' })
   const unsupported = files.filter((f) => !f.content_type || !READABLE[f.content_type])
   if (unsupported.length) return reply(400, { error: `The assistant reads PDFs, JPGs and PNGs. Re-upload ${unsupported.map((f) => f.file_name).join(', ')} in one of those formats.` })
-  const total = files.reduce((s, f) => s + (f.size_bytes ?? 0), 0)
-  if (total > MAX_READ_BYTES) return reply(400, { error: `The contract documents add up to ${Math.round(total / 1024 / 1024)} MB; the assistant can read 20 MB at a time. Remove pages that aren't part of the contract.` })
+  // Only the saved text goes to the AI, never the PDF.
+  let text: string
+  try {
+    text = await savedText(db, files)
+  } catch (e) {
+    return reply(e instanceof UserError ? 409 : 500, { error: (e as Error).message })
+  }
 
   const runId = await startRun(db, organizationId, loanId, 'contract_read', { loanId, documentIds: files.map((f) => f.id) }, READ_MODEL, userId)
   const usage: Usage = { input: 0, output: 0, model: READ_MODEL }
   try {
-    const content: unknown[] = []
-    for (const f of files) {
-      const blob = await db.storage.from('loan-files').download(f.storage_path)
-      if (blob.error || !blob.data) throw new Error(`Could not open ${f.file_name}: ${blob.error?.message ?? 'missing file'}`)
-      const data = base64(new Uint8Array(await blob.data.arrayBuffer()))
-      content.push(
-        READABLE[f.content_type!] === 'document'
-          ? { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data }, title: f.file_name }
-          : { type: 'image', source: { type: 'base64', media_type: f.content_type, data } },
-      )
-    }
-    content.push({ type: 'text', text: `${CONTRACT_USER_PROMPT}\n\nDocuments, in order: ${files.map((f, i) => `${i + 1}. ${f.file_name}`).join('; ')}. Count pages from the first page of the first document.` })
+    const content = `${text}\n\n${CONTRACT_USER_PROMPT}\n\nFor each page number use the one in its "--- Page N ---" heading.`
 
     const params = {
       model: READ_MODEL,
       max_tokens: 16000,
-      system: CONTRACT_SYSTEM_PROMPT,
+      system: `${CONTRACT_SYSTEM_PROMPT}\n\n${SAVED_TEXT_NOTE}`,
       messages: [{ role: 'user', content }],
       output_config: { effort: 'medium', format: { type: 'json_schema', schema: CONTRACT_SCHEMA } },
       // If Opus declines on a safety check, the API retries on a suitable model itself.
@@ -415,6 +435,10 @@ async function handleContractRead(db: SupabaseClient, body: unknown, userId: str
     if (raw == null) throw new UserError('The assistant returned something unreadable. Try again.')
     const reading = normalizeReading(raw)
     if ('error' in reading) throw new UserError(reading.error)
+
+    // A term whose quote isn't in the contract's text is marked unsure, so it stands out in the review.
+    const inText = quoteFinder(text)
+    for (const f of reading.fields) if (f.confidence !== 'low' && !inText(f.quote)) f.confidence = 'low'
 
     const labels = new Map<string, string>(CONTRACT_FIELDS.map((f) => [f.key, f.label]))
     const unreadableNote = reading.unreadable.length ? `Couldn't read cleanly: ${reading.unreadable.map((u) => `${labels.get(u.key)} ("${u.text}")`).join('; ')}.` : null
@@ -1105,7 +1129,6 @@ async function handleProductUpdateRead(db: SupabaseClient, body: unknown, userId
 
 /** Uploads are read with Sonnet (Connor, 2026-11-12): many short documents, sorting and copying fields. */
 const DOC_READ_MODEL = 'claude-sonnet-5-5'
-const DOC_READ_MAX_BYTES = 10 * 1024 * 1024
 
 interface AnalysisRow {
   id: string
@@ -1178,9 +1201,9 @@ async function readOneAnalysis(db: SupabaseClient, a: AnalysisRow, apiKey: strin
     try {
       const doc = must(await db.from('loan_documents').select('kind, file_name, storage_path, content_type, size_bytes, contact_id').eq('id', a.document_id).maybeSingle(), 'The document') as DocRow & { contact_id: string | null }
       const readable = doc.content_type ? READABLE[doc.content_type] : undefined
-      if (!readable || (doc.size_bytes ?? 0) > DOC_READ_MAX_BYTES) {
+      if (!readable) {
         // Nothing to retry: say so and let Connor look at it.
-        const text = readable ? 'Over 10 MB, so it was not read automatically. Check it by hand.' : 'This file type (an iPhone HEIC photo) is not read automatically. Check it by hand.'
+        const text = 'This file type (an iPhone HEIC photo) is not read automatically. Check it by hand.'
         await finish(a.id, { status: 'needs_review', kind: 'other', confidence: 'low', fields: {}, flags: [{ code: 'low_confidence', text }] })
         return true
       }
@@ -1195,27 +1218,36 @@ async function readOneAnalysis(db: SupabaseClient, a: AnalysisRow, apiKey: strin
         endDate: j.end_date,
       }))
 
+      // Only the saved text goes to the AI, never the PDF or photo.
+      const text = await savedText(db, [{ id: a.document_id, file_name: doc.file_name }])
       const run = await db.from('ai_runs').insert({ organization_id: a.organization_id, loan_id: a.loan_id, task_type: 'document_read', input_ref: { analysisId: a.id, documentId: a.document_id }, model: DOC_READ_MODEL, created_by: null }).select('id').single()
       if (run.error) throw new Error(`Could not log the run: ${run.error.message}`)
       runId = run.data.id as string
-      const blob = await db.storage.from('loan-files').download(doc.storage_path)
-      if (blob.error || !blob.data) throw new Error(`Could not open ${doc.file_name}: ${blob.error?.message ?? 'missing file'}`)
-      const data = base64(new Uint8Array(await blob.data.arrayBuffer()))
-      const content = [
-        readable === 'document' ? { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data }, title: doc.file_name } : { type: 'image', source: { type: 'base64', media_type: doc.content_type, data } },
-        { type: 'text', text: `${DOC_READ_USER_PROMPT} File name: ${doc.file_name}.` },
-      ]
-      const params = { model: DOC_READ_MODEL, max_tokens: 4000, system: DOC_READ_SYSTEM_PROMPT, messages: [{ role: 'user', content }], output_config: { effort: 'low', format: { type: 'json_schema', schema: DOC_READ_SCHEMA } } }
+      const params = {
+        model: DOC_READ_MODEL,
+        max_tokens: 8000,
+        system: `${DOC_READ_SYSTEM_PROMPT}\n${SAVED_TEXT_NOTE}`,
+        messages: [{ role: 'user', content: `${text}\n\n${DOC_READ_USER_PROMPT}` }],
+        output_config: { effort: 'low', format: { type: 'json_schema', schema: DOC_READ_SCHEMA } },
+        // If Sonnet declines on a safety check, the API retries on a suitable model itself.
+        betas: ['server-side-fallback-2026-07-01'],
+        fallbacks: 'default',
+      }
       const res = await createForJson(new Anthropic({ apiKey }), params, db, runId)
       usage.input += res.usage.input_tokens
       usage.output += res.usage.output_tokens
       usage.model = res.model
       if (res.stop_reason === 'refusal') throw new UserError('The assistant declined to read this document.')
+      if (res.stop_reason === 'max_tokens') throw new UserError('The reading came back cut off. Try again.')
       const raw = parseJsonReply(replyText(res))
       if (raw == null) throw new UserError('The assistant returned something unreadable.')
       const reading = normalizeDocReading(raw)
       if ('error' in reading) throw new UserError(reading.error)
       const flags = documentFlags(reading, doc.kind, jobs, todayInDallas())
+      // Figures whose words aren't in the document's text are pointed out, never passed along quietly.
+      const inText = quoteFinder(text)
+      const unseen = READ_FIELDS.filter((d) => reading.fields[d.key] && !inText(reading.fields[d.key]!.quote)).map((d) => d.label)
+      if (unseen.length) flags.push({ code: 'low_confidence', text: `Check against the document: ${unseen.join(', ')}. The words quoted weren't found in it.` })
       await db.from('ai_runs').update({ status: 'succeeded', output: reading, model: usage.model, input_tokens: usage.input, output_tokens: usage.output }).eq('id', runId)
       await finish(a.id, { status: statusFor(reading, flags), kind: reading.kind, confidence: reading.confidence, fields: reading.deposits ? { ...reading.fields, deposits: reading.deposits } : reading.fields, flags, model: usage.model, run: runId })
       return true
@@ -1229,6 +1261,62 @@ async function readOneAnalysis(db: SupabaseClient, a: AnalysisRow, apiKey: strin
 }
 
 /**
+ * Copies out one scanned page of a borrower's document, once, and saves its
+ * words. The signed-in person must be able to see the document; the page is
+ * written with the service role, since the app itself can't fill one in.
+ */
+async function handleDocumentPageRead(userDb: SupabaseClient, body: unknown, userId: string, apiKey: string) {
+  const { documentId, page, image } = (body ?? {}) as { documentId?: unknown; page?: unknown; image?: unknown }
+  if (typeof documentId !== 'string' || !UUID.test(documentId) || !Number.isInteger(page)) return reply(400, { error: 'Missing or invalid page.' })
+  if (typeof image !== 'string' || !image || image.length > MAX_PAGE_IMAGE) return reply(400, { error: 'The page picture is missing or too large.' })
+  const found = await userDb.from('document_pages').select('id, organization_id, loan_id, source').eq('document_id', documentId).eq('page', page as number).maybeSingle()
+  if (found.error || !found.data) return reply(400, { error: "That page wasn't found, or you don't have access." })
+  const row = found.data as { id: string; organization_id: string; loan_id: string; source: string }
+  if (row.source !== 'unread') return reply(200, { already: true })
+
+  const runId = await startRun(userDb, row.organization_id, row.loan_id, 'document_page_read', { documentId, page }, PAGE_MODEL, userId)
+  const usage: Usage = { input: 0, output: 0, model: PAGE_MODEL }
+  try {
+    const params = {
+      model: PAGE_MODEL,
+      max_tokens: 16000,
+      system: SCAN_SYSTEM_PROMPT,
+      messages: [
+        {
+          role: 'user',
+          content: [
+            { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: image } },
+            { type: 'text', text: PAGE_USER_PROMPT },
+          ],
+        },
+      ],
+      output_config: { effort: 'low', format: { type: 'json_schema', schema: PAGE_SCHEMA } },
+      // If Sonnet declines on a safety check, the API retries on a suitable model itself.
+      betas: ['server-side-fallback-2026-07-01'],
+      fallbacks: 'default',
+    }
+    const res = await new Anthropic({ apiKey }).beta.messages.create(params as never)
+    usage.input += res.usage.input_tokens
+    usage.output += res.usage.output_tokens
+    usage.model = res.model
+    if (res.stop_reason === 'refusal') throw new UserError('The assistant declined to read this page.')
+    if (res.stop_reason === 'max_tokens') throw new UserError('This page has too much on it to read in one go.')
+    const raw = parseJsonReply(replyText(res))
+    if (raw == null) throw new UserError('The assistant returned something unreadable. Try again.')
+    const reading = normalizePageReading(raw)
+    if ('error' in reading) throw new UserError(reading.error)
+    const lines = redactLines(reading.lines as TextLine[])
+    const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } })
+    const saved = await db.from('document_pages').update({ source: lines.length ? 'scan' : 'blank', lines, ai_run_id: runId }).eq('id', row.id).eq('source', 'unread').select('id')
+    if (saved.error) throw new Error(`Could not save the page: ${saved.error.message}`)
+    await userDb.from('ai_runs').update({ status: 'succeeded', output: { lines: lines.length }, model: usage.model, input_tokens: usage.input, output_tokens: usage.output }).eq('id', runId)
+    return reply(200, { lines: lines.length, runId })
+  } catch (e) {
+    return failRun(userDb, runId, usage, e)
+  }
+}
+
+/**
  * "Analyze" on the Income tab (Stage 4d): reads one document now instead of
  * waiting for the timer. The signed-in person must be able to see the
  * document (their own RLS); the reading itself runs with the service role,
@@ -1237,9 +1325,17 @@ async function readOneAnalysis(db: SupabaseClient, a: AnalysisRow, apiKey: strin
 async function handleDocumentReadNow(userDb: SupabaseClient, body: unknown, apiKey: string) {
   const documentId = (body as { documentId?: unknown } | null)?.documentId
   if (typeof documentId !== 'string') return reply(400, { error: 'Pick a document.' })
-  const seen = await userDb.from('loan_documents').select('id, organization_id, loan_id').eq('id', documentId).maybeSingle()
+  const seen = await userDb.from('loan_documents').select('id, organization_id, loan_id, file_name, content_type').eq('id', documentId).maybeSingle()
   if (seen.error || !seen.data) return reply(404, { error: 'That document was not found on a file you can see.' })
-  const doc = seen.data as { id: string; organization_id: string; loan_id: string }
+  const doc = seen.data as { id: string; organization_id: string; loan_id: string; file_name: string; content_type: string | null }
+  // Say so now when its text isn't saved, instead of using up one of its tries.
+  if (doc.content_type && READABLE[doc.content_type]) {
+    try {
+      await savedText(userDb, [doc])
+    } catch (e) {
+      return reply(e instanceof UserError ? 409 : 500, { error: (e as Error).message })
+    }
+  }
   const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } })
   const ins = await db.from('document_analyses').upsert({ organization_id: doc.organization_id, loan_id: doc.loan_id, document_id: doc.id }, { onConflict: 'document_id', ignoreDuplicates: true })
   if (ins.error) return reply(500, { error: ins.error.message })

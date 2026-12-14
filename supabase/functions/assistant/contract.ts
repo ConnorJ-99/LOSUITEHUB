@@ -195,6 +195,3 @@ export function normalizeReading(raw: unknown): ContractReading | { error: strin
   if (fields.length === 0 && contacts.length === 0) return { error: "The assistant couldn't find contract terms in these documents. Check that the executed contract is uploaded." }
   return { fields, contacts, notes: str(raw.notes) || null, unreadable }
 }
-
-/** Documents sent in one reading. Base64 adds a third, so 20 MB of files stays under the 32 MB request limit. */
-export const MAX_READ_BYTES = 20 * 1024 * 1024

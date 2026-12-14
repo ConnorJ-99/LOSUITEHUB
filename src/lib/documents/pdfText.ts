@@ -4,6 +4,7 @@
 
 import { getDocument, GlobalWorkerOptions, OPS } from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
+import { annotationLines, drawnTicks, isScan, looksGarbled, type PdfAnnotation } from './documentPages'
 import { linesFromItems, pageSource, type PageLine, type PageSource, type RawItem } from './pageLines'
 
 GlobalWorkerOptions.workerSrc = workerUrl
@@ -58,6 +59,66 @@ export async function readPdfPages(data: ArrayBuffer): Promise<ReadPage[]> {
     await pdf.destroy()
   }
   return pages
+}
+
+/**
+ * Every page of a borrower's document (step 7): its own text plus what was
+ * typed into its form boxes, and which pages are pictures for the AI. A scan
+ * with hidden text or only a stamp on it, or a page whose letters didn't come through,
+ * counts as a picture. No AI here.
+ */
+export async function readDocumentPages(data: ArrayBuffer): Promise<ReadPage[]> {
+  const pdf = await openPdf(data)
+  const pages: ReadPage[] = []
+  try {
+    for (let n = 1; n <= pdf.numPages; n++) {
+      const page = await pdf.getPage(n)
+      const viewport = page.getViewport({ scale: 1 })
+      const own = await linesOnPage(page)
+      const frame = { width: viewport.width, height: viewport.height, toPage: (x: number, y: number) => viewport.convertToViewportPoint(x, y) }
+      const { fnArray, argsArray } = await page.getOperatorList()
+      const lines = [...own, ...annotationLines((await page.getAnnotations()) as PdfAnnotation[], frame), ...drawnTicks(fnArray, argsArray, frame, DRAW_OPS)]
+      const [x1, y1, x2, y2] = page.view
+      const scan = looksGarbled(own) || isScan(fnArray, argsArray, Math.abs((x2 - x1) * (y2 - y1)), own.reduce((c, l) => c + l[0].length, 0), DRAW_OPS)
+      const source = scan ? 'unread' : await pageSource(lines, fnArray.some((f) => DRAW_OPS.images.includes(f)), () => hasInk(page))
+      pages.push({ page: n, source, lines: source === 'pdf' ? lines : [] })
+      page.cleanup()
+    }
+  } finally {
+    await pdf.destroy()
+  }
+  return pages
+}
+
+const DRAW_OPS = {
+  save: OPS.save,
+  restore: OPS.restore,
+  transform: OPS.transform,
+  formBegin: OPS.paintFormXObjectBegin,
+  formEnd: OPS.paintFormXObjectEnd,
+  textMode: OPS.setTextRenderingMode,
+  showText: [OPS.showText, OPS.showSpacedText, OPS.nextLineShowText, OPS.nextLineSetSpacingShowText],
+  images: [OPS.paintImageXObject, OPS.paintInlineImageXObject, OPS.paintImageMaskXObject],
+  path: OPS.constructPath,
+  fills: [OPS.fill, OPS.eoFill],
+}
+
+/** A photo as a picture for the AI to read (JPEG, base64 with no prefix), its long side at most 2,000 pixels. */
+export async function photoImage(photo: Blob): Promise<string> {
+  const bitmap = await createImageBitmap(photo).catch(() => {
+    throw new Error("This photo can't be opened here. Save it as a JPG, PNG or PDF and upload that.")
+  })
+  const scale = Math.min(1, 2000 / Math.max(bitmap.width, bitmap.height))
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.round(bitmap.width * scale)
+  canvas.height = Math.round(bitmap.height * scale)
+  const ctx = canvas.getContext('2d')!
+  // A see-through PNG would turn black as a JPEG.
+  ctx.fillStyle = '#fff'
+  ctx.fillRect(0, 0, canvas.width, canvas.height)
+  ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+  bitmap.close()
+  return canvas.toDataURL('image/jpeg', 0.85).split(',')[1]
 }
 
 async function hasImage(page: Page): Promise<boolean> {

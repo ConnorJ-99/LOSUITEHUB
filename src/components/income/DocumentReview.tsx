@@ -11,6 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { DocumentViewer, type ViewerTarget } from '@/components/documents/DocumentViewer'
 import { toast } from 'sonner'
 import { useAddEmployerFromUpload, type Analysis } from '@/lib/api/analyses'
+import { fetchDocumentPage } from '@/lib/api/documentPages'
 import { DOCUMENT_KIND_LABEL, type LoanDocument } from '@/lib/api/documents'
 import type { IncomeWorksheet } from '@/lib/api/income'
 import type { Property } from '@/lib/api/types'
@@ -118,7 +119,7 @@ export function DocumentReview({
         <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(22rem,30rem)]">
           <div className={cn('min-h-0', tab === 'document' ? 'flex' : 'hidden', 'lg:flex')}>
             <div className="h-full w-full">
-              <DocumentViewer doc={doc} target={target} />
+              <DocumentViewer doc={doc} target={target} savedFigures={(page) => fetchDocumentPage(doc.id, page)} />
             </div>
           </div>
 
