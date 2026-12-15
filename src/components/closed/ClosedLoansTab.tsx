@@ -196,8 +196,8 @@ export function ClosedLoansTab() {
         <Card contentClassName="px-0">
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
-              <thead className="border-b text-xs text-muted-foreground">
-                <tr className="[&>th]:px-3 [&>th]:py-1.5 [&>th]:text-left [&>th]:font-medium [&>th]:whitespace-nowrap">
+              <thead className="border-b bg-muted/50 text-[11px] tracking-wide text-muted-foreground uppercase">
+                <tr className="[&>th]:px-3 [&>th]:py-2 [&>th]:text-left [&>th]:font-semibold [&>th]:whitespace-nowrap">
                   <th>Closing</th>
                   <th className="hidden sm:table-cell">Funding</th>
                   <th>Client</th>
@@ -210,7 +210,7 @@ export function ClosedLoansTab() {
               </thead>
               <tbody className="divide-y">
                 {rows.map((l) => (
-                  <tr key={l.id} className="cursor-pointer hover:bg-muted/40 [&>td]:px-3 [&>td]:py-1.5" onClick={() => navigate(`/loans/${l.id}`)}>
+                  <tr key={l.id} className="cursor-pointer transition-colors hover:bg-accent/40 [&>td]:px-3 [&>td]:py-1.5" onClick={() => navigate(`/loans/${l.id}`)}>
                     <td className="whitespace-nowrap tabular-nums">{l.closingDate ? formatIsoDate(l.closingDate) : '—'}</td>
                     <td className="hidden whitespace-nowrap tabular-nums sm:table-cell">{l.fundingDate ? formatIsoDate(l.fundingDate) : '—'}</td>
                     <td>

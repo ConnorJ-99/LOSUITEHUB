@@ -15,7 +15,7 @@ import { useEstimates } from '@/lib/api/estimates'
 import type { SavedFigures } from '@/lib/estimates/estimate'
 import { useProperties, useSaveHomeFigures, type HomeFigures } from '@/lib/api/properties'
 import type { Lien, LoanDetails, LoanProfile, Property } from '@/lib/api/types'
-import { approvalFunds, computeScenario, concessionLimit, dscrTransaction, lenderComp, loanRevenue, planFor, texasHomeEquityFlags, type DscrTransaction, type ScenarioResult } from '@/lib/calc'
+import { approvalFunds, computeScenario, concessionLimit, dscrTransaction, lenderComp, loanAmountForLtv, loanRevenue, planFor, texasHomeEquityFlags, type DscrTransaction, type ScenarioResult } from '@/lib/calc'
 import { useCompPlans } from '@/lib/api/compPlans'
 import { formatIsoDate, todayIso } from '@/lib/dates'
 import { formatCurrency, formatPercent } from '@/lib/format'
@@ -428,6 +428,17 @@ export function LoanInfoTab({ loan, onGoToTab, part, onPart, dates, property }: 
   const b = loan.borrower
   const termValue = form.termMonths ? (String(form.termMonths) as (typeof TERM_OPTIONS)[number]['value']) : null
   const items = summaryItems(loan, form, result, subject, texasCapBreached, est)
+  // LTV can be typed (Connor, 2026-12-15): it sets the loan amount from the value, and LTV is still worked out from that.
+  const ltvField = (hint: string | null, span?: 2) => (
+    <PercentInput
+      label="LTV"
+      value={result.ltv}
+      onChange={result.value ? (v) => { if (v !== null) set('loanAmount')(loanAmountForLtv(v, result.value!)) } : undefined}
+      readOnly={!result.value}
+      hint={result.value ? (hint ? `${hint}; type one to set the loan amount` : 'Type one to set the loan amount') : purpose === 'purchase' ? 'Enter the purchase price first' : 'Enter the home value first'}
+      span={span}
+    />
+  )
   // Seller concessions against the loan type's limit (FHA 6%, VA 4%, conventional by LTV, 2% investment).
   const concessionCap = concessionLimit(form.mortgageType, form.occupancy, form.purchasePrice, subject?.estimatedValue ?? null, form.loanAmount)
   const overConcessions = !!concessionCap && !concessionCap.approximate && (form.sellerCredits ?? 0) > concessionCap.maxAmount
@@ -461,7 +472,7 @@ export function LoanInfoTab({ loan, onGoToTab, part, onPart, dates, property }: 
                 <>
                   <CurrencyInput label="Purchase price" value={form.purchasePrice} onChange={set('purchasePrice')} required span={2} />
                   <CurrencyInput label="Loan amount" value={form.loanAmount} onChange={set('loanAmount')} required span={2} />
-                  <PercentInput label="LTV" value={result.ltv} readOnly hint="Calculated" span={2} />
+                  {ltvField(null, 2)}
                   <CurrencyInput label="Down payment" value={result.downPayment?.amount ?? null} readOnly hint="Calculated" span={2} />
                   <PercentInput label="Down payment %" value={result.downPayment?.percent ?? null} readOnly maxDecimals={2} hint="Calculated" span={2} />
                   <CurrencyInput label="Est. PITI" value={est?.pitia ?? result.payment?.total ?? null} readOnly hint={est ? 'From the selected estimate' : 'Taxes, insurance, HOA from the subject property'} span={2} />
@@ -487,7 +498,7 @@ export function LoanInfoTab({ loan, onGoToTab, part, onPart, dates, property }: 
                       </Button>
                     </div>
                   )}
-                  <PercentInput label="LTV" value={result.ltv} readOnly hint="Calculated" />
+                  {ltvField(null)}
                   <PercentInput label="CLTV" value={result.cltv} readOnly hint="Calculated" />
                   <CurrencyInput label="New P&I" value={result.payment?.principalAndInterest ?? null} readOnly hint="Calculated" span={2} />
                   <CurrencyInput
@@ -554,7 +565,7 @@ export function LoanInfoTab({ loan, onGoToTab, part, onPart, dates, property }: 
                   )}
                   <CurrencyInput label={dscrKind === 'purchase' ? 'Loan amount' : 'New loan amount'} value={form.loanAmount} onChange={set('loanAmount')} required span={2} />
                   {dscrKind === 'cash_out' && <CurrencyInput label="Cash-out amount" value={form.cashOutAmount} onChange={set('cashOutAmount')} hint="Cash to the borrower at closing" span={2} />}
-                  <PercentInput label="LTV" value={result.ltv} readOnly hint={result.otherCollateralCount ? 'Over the combined value' : 'Calculated'} span={2} />
+                  {ltvField(result.otherCollateralCount ? 'Over the combined value' : null, 2)}
                   {dscrKind !== 'purchase' && !loan.details.crossCollateral && <PercentInput label="CLTV" value={result.cltv} readOnly hint="Calculated" span={2} />}
                 </>
               )}

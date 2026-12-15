@@ -44,8 +44,8 @@ const stop = { onClick: (e: React.SyntheticEvent) => e.stopPropagation(), onPoin
 const TONE: Record<Tone, string> = {
   amber: 'bg-[#FDF1DC] text-[#8A5300]',
   green: 'bg-[#E5F3EA] text-[#1E6B3A]',
-  blue: 'bg-[#EAF1FB] text-[#174A94]',
-  grey: 'bg-[#F1F0EC] text-[#3C4043]',
+  blue: 'bg-accent text-accent-foreground',
+  grey: 'bg-muted text-foreground/80',
 }
 
 export const Tag = ({ tone, children }: { tone: Tone; children: React.ReactNode }) => <span className={cn('inline-block max-w-full truncate rounded-md px-2 py-[3px] text-[12px] font-medium', TONE[tone])}>{children}</span>
@@ -54,7 +54,7 @@ const firstName = (n: string | null | undefined) => (n ?? '').trim().split(/\s+/
 
 export function Amount({ file }: { file: PipelineFile }) {
   const a = amountOf(file)
-  if (a.value === null) return <span className="text-[#9AA0A6]">—</span>
+  if (a.value === null) return <span className="text-muted-foreground/60">—</span>
   return (
     <>
       {formatCurrency(Math.round(a.value))}
@@ -79,7 +79,7 @@ export function FileCard({ file, now, full = false, showLo = false, dragging = f
       }}
       tabIndex={0}
       aria-label={`${file.name}, ${typeLine(file)}`}
-      className={cn('group relative cursor-pointer rounded-[10px] border border-[#E6E4DF] bg-white px-3.5 py-3 text-[#1F2328] outline-none hover:border-[#C9C6BE] focus-visible:ring-2 focus-visible:ring-[#1F5FBF]/50', dragging && 'opacity-40', className)}
+      className={cn('group relative cursor-pointer rounded-[10px] border border-border bg-white px-3.5 py-3 text-foreground shadow-card transition-[border-color,box-shadow] outline-none hover:border-primary/40 hover:shadow-soft focus-visible:ring-2 focus-visible:ring-primary/50', dragging && 'opacity-40', className)}
     >
       <div className={cn('flex flex-wrap items-baseline justify-between gap-x-2', onMove && 'max-md:pr-7')}>
         {/* The name keeps its room: the type drops under it when both don't fit. */}
@@ -87,38 +87,38 @@ export function FileCard({ file, now, full = false, showLo = false, dragging = f
           <span className="truncate">{file.name}</span>
           {file.priority && <StarIcon className="size-3 shrink-0 fill-[#B7791F] text-[#B7791F]" aria-label="Priority" />}
         </h3>
-        <span className={cn('shrink-0 text-[12px] text-[#5F6368]', onMove && 'transition-opacity md:group-focus-within:opacity-0 md:group-hover:opacity-0 md:group-has-data-[state=open]:opacity-0')}>{full ? [lo && `LO: ${lo}`, proc && `Proc: ${proc}`].filter(Boolean).join(' · ') : typeLine(file)}</span>
+        <span className={cn('shrink-0 text-[12px] text-muted-foreground', onMove && 'transition-opacity md:group-focus-within:opacity-0 md:group-hover:opacity-0 md:group-has-data-[state=open]:opacity-0')}>{full ? [lo && `LO: ${lo}`, proc && `Proc: ${proc}`].filter(Boolean).join(' · ') : typeLine(file)}</span>
       </div>
       {onMove && <CardMenu file={file} now={now} onMove={onMove} />}
-      {full && <p className="text-[13px] text-[#5F6368]">{typeLine(file)}</p>}
+      {full && <p className="text-[13px] text-muted-foreground">{typeLine(file)}</p>}
       <p className={cn('mt-0.5 font-bold tracking-tight tabular-nums', full ? 'text-[20px]' : 'text-[17px]')}>
         <Amount file={file} />
       </p>
-      <div className="mt-1 flex min-w-0 items-center gap-2 text-[12px] text-[#5F6368]">
+      <div className="mt-1 flex min-w-0 items-center gap-2 text-[12px] text-muted-foreground">
         <Tag tone={status.tone}>{status.label}</Tag>
         {full ? <span className="truncate">Closing: {file.closingDate ? shortDay(file.closingDate) : 'not set'}</span> : showLo && lo && <span className="truncate">LO: {lo}</span>}
       </div>
-      <div className="mt-2.5 border-t border-[#EFEEEA] pt-2">
+      <div className="mt-2.5 border-t border-border/70 pt-2">
         {full ? (
           <>
-            <p className="text-[12px] text-[#5F6368]">Next action</p>
+            <p className="text-[12px] text-muted-foreground">Next action</p>
             <p className="truncate text-[14px] font-semibold" title={next}>{next}</p>
             <div className="mt-1 flex items-center justify-between gap-2 text-[12px]">
-              <p className={cn(age.over ? 'font-semibold text-[#C2362F]' : 'text-[#80868B]')}>
+              <p className={cn(age.over ? 'font-semibold text-urgent' : 'text-muted-foreground/80')}>
                 {age.days} {age.days === 1 ? 'day' : 'days'} in stage{age.over && ` · over ${age.limit}-day limit`}
               </p>
               <CardCounts file={file} />
             </div>
           </>
         ) : (
-          <div className="flex items-center justify-between gap-2 text-[12.5px] text-[#3C4043]">
+          <div className="flex items-center justify-between gap-2 text-[12.5px] text-foreground/80">
             <span className="flex min-w-0 items-center gap-1" title={next}>
               <ArrowRightIcon className="size-3 shrink-0" />
               <span className="truncate">{next}</span>
             </span>
             <span className="flex-1" />
             <CardCounts file={file} />
-            <span className={cn('shrink-0 tabular-nums', age.over ? 'font-semibold text-[#C2362F]' : 'text-[#80868B]')} title={age.limit ? `${age.days} days in stage; the deadline is ${age.limit}` : `${age.days} days in stage`}>
+            <span className={cn('shrink-0 tabular-nums', age.over ? 'font-semibold text-urgent' : 'text-muted-foreground/80')} title={age.limit ? `${age.days} days in stage; the deadline is ${age.limit}` : `${age.days} days in stage`}>
               {age.days}d
             </span>
           </div>
@@ -152,7 +152,7 @@ export function CardMenu({ file, now, onMove, inline = false }: { file: Pipeline
         <button
           type="button"
           aria-label={`Change ${file.name}'s file`}
-          className={cn('rounded-md bg-white text-[#5F6368] hover:bg-[#F1F0EC] hover:text-[#1F2328]', inline ? 'p-1' : 'absolute top-2 right-2 p-1 md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100 md:data-[state=open]:opacity-100')}
+          className={cn('rounded-md bg-white text-muted-foreground hover:bg-muted hover:text-foreground', inline ? 'p-1' : 'absolute top-2 right-2 p-1 md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100 md:data-[state=open]:opacity-100')}
         >
           <EllipsisIcon className="size-4" />
         </button>

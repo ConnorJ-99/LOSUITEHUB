@@ -22,7 +22,7 @@ export interface CardProps {
 /** White card with a soft shadow and an optional title row. */
 export function Card({ title, description, action, className, contentClassName, children }: CardProps) {
   return (
-    <BaseCard className={cn('shadow-soft ring-0', className)}>
+    <BaseCard className={cn('shadow-card', className)}>
       {(title || action) && (
         <CardHeader className="border-b">
           {title && <CardTitle>{title}</CardTitle>}

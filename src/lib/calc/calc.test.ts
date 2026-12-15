@@ -3,6 +3,7 @@ import {
   cashToClose,
   cltv,
   dti,
+  loanAmountForLtv,
   ltv,
   monthlyInterestOnly,
   monthlyPrincipalAndInterest,
@@ -28,6 +29,15 @@ describe('ltv / cltv', () => {
   it('computes LTV as a percent', () => {
     expect(ltv(400_000, 500_000)).toBe(80)
     expect(ltv(388_000, 400_000)).toBe(97)
+  })
+
+  it('works the loan amount back from a typed LTV, rounded down', () => {
+    expect(loanAmountForLtv(80, 500_000)).toBe(400_000)
+    expect(loanAmountForLtv(96.5, 350_000)).toBe(337_750)
+    expect(loanAmountForLtv(97, 333_333)).toBe(323_333)
+    expect(ltv(loanAmountForLtv(95, 287_900)!, 287_900)).toBeLessThanOrEqual(95)
+    expect(loanAmountForLtv(80, 0)).toBeNull()
+    expect(loanAmountForLtv(0, 500_000)).toBeNull()
   })
 
   it('computes CLTV across all liens (HELOC case)', () => {

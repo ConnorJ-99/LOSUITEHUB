@@ -43,12 +43,12 @@ export function CardCounts({ file }: { file: PipelineFile }) {
   const notes = data.notes?.get(file.id)?.count ?? 0
   const late = hasOverdue(tasks, data.today)
   return (
-    <span className="flex shrink-0 items-center gap-2 text-[#5F6368]">
+    <span className="flex shrink-0 items-center gap-2 text-muted-foreground">
       <span className="flex items-center gap-0.5" title={`${notes} ${notes === 1 ? 'note' : 'notes'}`} aria-label={`${notes} notes`}>
         <FileTextIcon className="size-3.5" aria-hidden />
         {notes}
       </span>
-      <span className={cn('flex items-center gap-0.5', late && 'font-semibold text-[#C2362F]')} title={`${tasks.length} open ${tasks.length === 1 ? 'task' : 'tasks'}${late ? ', one or more overdue' : ''}`} aria-label={`${tasks.length} open tasks${late ? ', overdue' : ''}`}>
+      <span className={cn('flex items-center gap-0.5', late && 'font-semibold text-urgent')} title={`${tasks.length} open ${tasks.length === 1 ? 'task' : 'tasks'}${late ? ', one or more overdue' : ''}`} aria-label={`${tasks.length} open tasks${late ? ', overdue' : ''}`}>
         <SquareCheckIcon className="size-3.5" aria-hidden />
         {tasks.length}
       </span>
@@ -87,7 +87,7 @@ export function HoverPreview({ file, disabled = false, children }: { file: Pipel
   }
   return (
     <div ref={box} onMouseEnter={enter} onMouseLeave={leave} className={cn('relative', shown && 'z-30')}>
-      <div className={cn(shown && 'rounded-[10px] ring-2 ring-[#1F5FBF]/40')}>{children}</div>
+      <div className={cn(shown && 'rounded-[10px] ring-2 ring-primary/40')}>{children}</div>
       {shown && <PreviewPanel file={file} data={data} side={shown} onTyping={setTyping} onClose={() => setSide(null)} />}
     </div>
   )
@@ -108,37 +108,37 @@ function PreviewPanel({ file, data, side, onTyping, onClose }: { file: PipelineF
         if (e.key === 'Escape') onClose()
       }}
       style={{ width: PANEL_WIDTH }}
-      className={cn('absolute top-0 flex cursor-default flex-col rounded-xl border border-[#E6E4DF] bg-white text-[13px] text-[#1F2328] shadow-[0_12px_32px_rgba(28,27,25,0.16)]', side === 'right' ? 'left-[calc(100%+12px)]' : 'right-[calc(100%+12px)]')}
+      className={cn('absolute top-0 flex cursor-default flex-col rounded-xl border border-border bg-white text-[13px] text-foreground shadow-[0_12px_32px_rgba(28,27,25,0.16)]', side === 'right' ? 'left-[calc(100%+12px)]' : 'right-[calc(100%+12px)]')}
     >
-      <div className="flex items-start justify-between gap-3 border-b border-[#EFEEEA] px-4 pt-3.5 pb-3">
+      <div className="flex items-start justify-between gap-3 border-b border-border/70 px-4 pt-3.5 pb-3">
         <div className="min-w-0">
           <p className="truncate text-[15px] font-semibold">{file.name}</p>
-          <p className="truncate text-[#5F6368]">{[column && columnInfo(column).label, typeLine(file), lo && `LO ${lo}`].filter(Boolean).join(' · ')}</p>
+          <p className="truncate text-muted-foreground">{[column && columnInfo(column).label, typeLine(file), lo && `LO ${lo}`].filter(Boolean).join(' · ')}</p>
         </div>
-        <Link to={`/loans/${file.id}`} className="shrink-0 rounded-lg border border-[#E6E4DF] px-2.5 py-1 text-[12px] font-semibold hover:border-[#C9C6BE]">
+        <Link to={`/loans/${file.id}`} className="shrink-0 rounded-lg border border-border px-2.5 py-1 text-[12px] font-semibold hover:border-primary/40">
           Open file
         </Link>
       </div>
 
       <section className="flex max-h-[220px] flex-col gap-2 overflow-y-auto px-4 py-3">
-        <h3 className="text-[11px] font-semibold tracking-[0.06em] text-[#5F6368] uppercase">Open tasks · {tasks.length}</h3>
-        {tasks.length === 0 && <p className="text-[#80868B]">No open tasks.</p>}
+        <h3 className="text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">Open tasks · {tasks.length}</h3>
+        {tasks.length === 0 && <p className="text-muted-foreground/80">No open tasks.</p>}
         {tasks.map((t) => (
           <TaskRow key={t.id} task={t} loanId={file.id} today={data.today} />
         ))}
       </section>
 
-      <section className="flex max-h-[240px] flex-col gap-2.5 overflow-y-auto border-t border-[#EFEEEA] px-4 py-3">
-        <h3 className="text-[11px] font-semibold tracking-[0.06em] text-[#5F6368] uppercase">
+      <section className="flex max-h-[240px] flex-col gap-2.5 overflow-y-auto border-t border-border/70 px-4 py-3">
+        <h3 className="text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
           {notes.count > notes.latest.length ? `Latest notes · ${notes.latest.length} of ${notes.count}` : `Latest notes · ${notes.count}`}
         </h3>
-        {notes.count === 0 && <p className="text-[#80868B]">No notes on this file yet.</p>}
+        {notes.count === 0 && <p className="text-muted-foreground/80">No notes on this file yet.</p>}
         {notes.latest.map((n) => (
           <div key={n.id} className="flex gap-2.5">
-            <span className="flex size-[22px] shrink-0 items-center justify-center rounded-full bg-[#EFEEEA] text-[10px] font-bold">{initials(n.author)}</span>
+            <span className="flex size-[22px] shrink-0 items-center justify-center rounded-full bg-muted text-[10px] font-bold">{initials(n.author)}</span>
             <div className="min-w-0">
-              <p className="text-[12px] text-[#5F6368]">
-                <b className="font-semibold text-[#1F2328]">{n.author?.split(/\s+/)[0].split('@')[0] ?? 'Someone'}</b>
+              <p className="text-[12px] text-muted-foreground">
+                <b className="font-semibold text-foreground">{n.author?.split(/\s+/)[0].split('@')[0] ?? 'Someone'}</b>
                 {n.kind !== 'note' && ` · ${n.kind}`} · {ago(n.createdAt, data.now)}
               </p>
               <p className="line-clamp-2 leading-[1.45] break-words" title={n.body}>
@@ -167,11 +167,11 @@ function TaskRow({ task, loanId, today }: { task: Task; loanId: string; today: s
     )
   return (
     <div className="flex items-start gap-2.5">
-      <button type="button" disabled={toggle.isPending} onClick={done} aria-label={`Mark done: ${task.title}`} title="Mark this task done" className="mt-px size-[18px] shrink-0 rounded-[5px] border-[1.5px] border-[#A9A59D] bg-white hover:border-[#1F5FBF] hover:bg-[#EAF1FB]" />
+      <button type="button" disabled={toggle.isPending} onClick={done} aria-label={`Mark done: ${task.title}`} title="Mark this task done" className="mt-px size-[18px] shrink-0 rounded-[5px] border-[1.5px] border-muted-foreground/50 bg-white hover:border-primary hover:bg-accent" />
       <span className="min-w-0 flex-1 leading-[1.4] break-words">{task.title}</span>
-      {due && <span className={cn('rounded-md px-1.5 py-0.5 text-[11px] font-semibold whitespace-nowrap', due.late ? 'bg-[#FDE7E4] text-[#C2362F]' : 'bg-[#F1F0EC] text-[#3C4043]')}>{due.label}</span>}
+      {due && <span className={cn('rounded-md px-1.5 py-0.5 text-[11px] font-semibold whitespace-nowrap', due.late ? 'bg-[#FDE7E4] text-urgent' : 'bg-muted text-foreground/80')}>{due.label}</span>}
       {task.assignedTo && (
-        <span title={task.assignedTo.name} className="flex size-[22px] shrink-0 items-center justify-center rounded-full bg-[#E8EEFC] text-[10px] font-bold text-[#1F4FD1]">
+        <span title={task.assignedTo.name} className="flex size-[22px] shrink-0 items-center justify-center rounded-full bg-accent text-[10px] font-bold text-primary">
           {initials(task.assignedTo.name)}
         </span>
       )}
@@ -205,7 +205,7 @@ function QuickAdd({ file, data, onTyping }: { file: PipelineFile; data: PreviewD
     task.mutate({ title: text, dueOn: data.today }, { onSuccess: () => saved('Task (due today)'), onError: (e) => toast.error(e.message) })
   }
   return (
-    <div className="flex gap-2 rounded-b-xl border-t border-[#EFEEEA] bg-[#FAF9F7] px-3 py-2.5">
+    <div className="flex gap-2 rounded-b-xl border-t border-border/70 bg-muted/50 px-3 py-2.5">
       <input
         value={text}
         onChange={(e) => change(e.target.value)}
@@ -217,9 +217,9 @@ function QuickAdd({ file, data, onTyping }: { file: PipelineFile; data: PreviewD
         placeholder="Add a quick note…"
         aria-label={`Quick note on ${file.name}`}
         title="Enter saves it as a note. + Task saves it as a task due today."
-        className="min-w-0 flex-1 rounded-lg border border-[#E6E4DF] bg-white px-2.5 py-2 text-[13px] outline-none focus:border-[#1F5FBF]"
+        className="min-w-0 flex-1 rounded-lg border border-border bg-white px-2.5 py-2 text-[13px] outline-none focus:border-primary"
       />
-      <button type="button" disabled={busy} onClick={addTask} title="Save the words in the box as a task due today" className="shrink-0 rounded-lg bg-[#1F2328] px-3 py-2 text-[13px] font-semibold text-white hover:bg-black disabled:opacity-60">
+      <button type="button" disabled={busy} onClick={addTask} title="Save the words in the box as a task due today" className="shrink-0 rounded-lg bg-foreground px-3 py-2 text-[13px] font-semibold text-white hover:bg-black disabled:opacity-60">
         + Task
       </button>
     </div>

@@ -54,7 +54,7 @@ function TasksButton({ user, link }: { user: CurrentUser; link: boolean }) {
   return (
     <>
       {link ? (
-        <button type="button" onClick={() => setOpen(true)} title={late ? 'Some tasks are overdue' : 'Your tasks and loan deadlines'} className="shrink-0 text-[13px] font-medium text-[#1F5FBF] hover:text-[#174A94] hover:underline">
+        <button type="button" onClick={() => setOpen(true)} title={late ? 'Some tasks are overdue' : 'Your tasks and loan deadlines'} className="shrink-0 text-[13px] font-medium text-primary hover:text-accent-foreground hover:underline">
           View all tasks{count > 0 && ' (' + count + ')'}
         </button>
       ) : (

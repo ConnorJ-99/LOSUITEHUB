@@ -19,14 +19,15 @@ export function ReportsPage() {
   const tab = tabs.find((t) => t.id === params.get('tab'))?.id ?? tabs[0].id
   return (
     <>
-      <nav aria-label="Reports" className="mb-3 flex gap-1 border-b">
+      <nav aria-label="Reports" className="mb-3 flex items-end gap-1 border-b">
+        <h1 className="page-title mr-4 pb-2">Reports</h1>
         {tabs.map((t) => (
           <Link
             key={t.id}
             to={`/reports?tab=${t.id}`}
             replace
             aria-current={tab === t.id ? 'page' : undefined}
-            className={cn('-mb-px border-b-2 px-3 py-2 text-sm font-medium', tab === t.id ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground')}
+            className={cn('-mb-px border-b-2 px-3 py-2 text-[13.5px] font-medium transition-colors', tab === t.id ? 'border-primary font-semibold text-primary' : 'border-transparent text-muted-foreground hover:border-border hover:text-foreground')}
           >
             {t.label}
           </Link>

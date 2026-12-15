@@ -6,6 +6,16 @@ export function ltv(loanAmount: number, propertyValue: number): number | null {
 }
 
 /**
+ * The loan amount for an LTV typed on Loan details (Connor, 2026-12-15): value × LTV,
+ * in whole dollars rounded down so the LTV never ends up over what was typed.
+ * The loan amount stays the saved figure; LTV is still worked out from it.
+ */
+export function loanAmountForLtv(ltvPct: number, propertyValue: number): number | null {
+  if (!(propertyValue > 0) || !(ltvPct > 0)) return null
+  return Math.floor(Math.round(propertyValue * ltvPct * 100) / 10_000)
+}
+
+/**
  * Combined loan-to-value: every lien on the property over its value.
  * For a HELOC/HELOAN pass the 1st lien balance plus the new 2nd lien amount.
  */

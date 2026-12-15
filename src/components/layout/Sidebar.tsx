@@ -51,7 +51,7 @@ export function Sidebar({ user, collapsed, onToggleCollapsed, onNavigate }: Side
 
   return (
     <aside className="flex h-full flex-col bg-sidebar text-sidebar-foreground">
-      <div className={cn('flex h-16 items-center border-b border-sidebar-border px-3', collapsed ? 'justify-center' : 'justify-between')}>
+      <div className={cn('flex h-14 items-center border-b border-sidebar-border px-3', collapsed ? 'justify-center' : 'justify-between')}>
         <BrandMark collapsed={collapsed} tone="dark" />
         {onToggleCollapsed && !collapsed && (
           <Button variant="ghost" size="icon-sm" className="text-sidebar-foreground/70 hover:bg-white/10 hover:text-white" onClick={onToggleCollapsed} aria-label="Collapse sidebar">
@@ -76,7 +76,7 @@ export function Sidebar({ user, collapsed, onToggleCollapsed, onNavigate }: Side
         </MaybeTooltip>
       </div>
 
-      <nav className="flex-1 space-y-4 overflow-y-auto px-3 pb-3">
+      <nav className="flex-1 space-y-4 overflow-y-auto px-3 pb-3 [scrollbar-color:rgb(255_255_255/0.15)_transparent]">
         {navSections.filter((s) => !s.adminOnly || user.role === 'owner' || user.role === 'admin').map((section, i) => (
           <div key={section.label ?? i} className="space-y-0.5">
             {section.label && !collapsed && (
@@ -92,11 +92,11 @@ export function Sidebar({ user, collapsed, onToggleCollapsed, onNavigate }: Side
                   onClick={onNavigate}
                   className={({ isActive }) =>
                     cn(
-                      'flex h-9 items-center gap-2.5 rounded-lg px-2 text-sm transition-colors',
+                      'flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-[13.5px] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring',
                       collapsed && 'justify-center',
                       isActive
                         ? 'bg-sidebar-accent font-medium text-sidebar-accent-foreground shadow-sm'
-                        : 'text-sidebar-foreground/80 hover:bg-white/8 hover:text-white',
+                        : 'text-sidebar-foreground/75 hover:bg-white/[0.07] hover:text-white',
                     )
                   }
                 >

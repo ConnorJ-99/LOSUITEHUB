@@ -18,6 +18,8 @@
     --color-nurture: var(--nurture);
     --color-money: var(--money);
     --shadow-soft: 0 1px 2px rgb(15 30 54 / 0.04), 0 4px 14px rgb(15 30 54 / 0.05);
+    /* The everyday card and control shadow: barely there, it just lifts white off the grey page. */
+    --shadow-card: 0 1px 2px rgb(15 30 54 / 0.05);
     --color-sidebar-ring: var(--sidebar-ring);
     --color-sidebar-border: var(--sidebar-border);
     --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -156,6 +158,30 @@
   h1 {
     font-weight: 750;
     letter-spacing: -0.025em;
+    }
+}
+
+/* Page titles (UI polish, 2026-12-15): one size on every page, so the headers line up. */
+@utility page-title {
+  font-size: 1.5rem;
+  line-height: 1.2;
+  font-weight: 750;
+  letter-spacing: -0.025em;
+}
+@utility page-subtitle {
+  margin-top: 0.125rem;
+  font-size: 13px;
+  color: var(--muted-foreground);
+}
+
+/* Thin, quiet scrollbars inside cards and columns. */
+@layer base {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: rgb(15 30 54 / 0.18) transparent;
+    }
+  ::selection {
+    background: rgb(22 112 190 / 0.18);
     }
 }
 

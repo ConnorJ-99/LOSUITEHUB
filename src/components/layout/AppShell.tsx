@@ -113,7 +113,7 @@ export function AppShell({ user, preview }: { user: CurrentUser; preview: boolea
             </div>
           )}
 
-          <main className={cn('flex-1', pathname === '/pipeline' && 'bg-[#F7F7F5]', loanId ? 'px-4 pb-3' : 'px-4 py-4 md:px-5')}>
+          <main className={cn('flex-1', loanId ? 'px-4 pb-3' : 'px-4 py-4 md:px-5')}>
             <div className={pathname === '/' ? 'mx-auto max-w-[1600px]' : ''}>
               <Outlet />
             </div>

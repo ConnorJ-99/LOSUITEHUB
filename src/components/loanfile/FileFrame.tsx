@@ -141,8 +141,8 @@ export function FileNav({ items, active, onSelect, collapsed, onToggleCollapsed 
                 disabled={!!it.disabledNote}
                 onClick={() => onSelect(it.id)}
                 className={cn(
-                  'flex w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-sm disabled:cursor-not-allowed disabled:opacity-40',
-                  active === it.id ? 'bg-primary/10 font-medium text-primary' : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+                  'flex w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-[13px] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-40',
+                  active === it.id ? 'bg-card font-semibold text-primary shadow-card ring-1 ring-border' : 'text-muted-foreground hover:bg-card/70 hover:text-foreground',
                   collapsed && 'justify-center px-0',
                 )}
               >
