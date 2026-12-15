@@ -31,6 +31,7 @@ import { STAGES, type PipelineStage } from '@/lib/pipeline/stages'
 import { parseCustomReady, TIMELINE_OPTIONS } from '@/lib/pipeline/timeline'
 import { amountOf, nextStep, shortDay, stageAge, statusOf, typeLine, type Tone } from '@/lib/pipeline/views'
 import { CardCounts } from './FilePreview'
+import { TypePill, TypeTag } from './TypeTag'
 
 /** A file with what the pipeline shows around it. */
 export interface PipelineFile extends BoardFile {
@@ -87,10 +88,14 @@ export function FileCard({ file, now, full = false, showLo = false, dragging = f
           <span className="truncate">{file.name}</span>
           {file.priority && <StarIcon className="size-3 shrink-0 fill-[#B7791F] text-[#B7791F]" aria-label="Priority" />}
         </h3>
-        <span className={cn('shrink-0 text-[12px] text-muted-foreground', onMove && 'transition-opacity md:group-focus-within:opacity-0 md:group-hover:opacity-0 md:group-has-data-[state=open]:opacity-0')}>{full ? [lo && `LO: ${lo}`, proc && `Proc: ${proc}`].filter(Boolean).join(' · ') : typeLine(file)}</span>
+        <span className={cn('shrink-0 text-[12px] text-muted-foreground', onMove && 'transition-opacity md:group-focus-within:opacity-0 md:group-hover:opacity-0 md:group-has-data-[state=open]:opacity-0')}>{full ? [lo && `LO: ${lo}`, proc && `Proc: ${proc}`].filter(Boolean).join(' · ') : <TypeTag file={file} />}</span>
       </div>
       {onMove && <CardMenu file={file} now={now} onMove={onMove} />}
-      {full && <p className="text-[13px] text-muted-foreground">{typeLine(file)}</p>}
+      {full && (
+        <p className="text-[13px] text-muted-foreground">
+          <TypeTag file={file} />
+        </p>
+      )}
       <p className={cn('mt-0.5 font-bold tracking-tight tabular-nums', full ? 'text-[20px]' : 'text-[17px]')}>
         <Amount file={file} />
       </p>
@@ -194,7 +199,7 @@ export function CardMenu({ file, now, onMove, inline = false }: { file: Pipeline
           <DropdownMenuSubContent>
             {LEAD_TYPES.map((t) => (
               <DropdownMenuItem key={t.id} onSelect={() => setType.mutate({ id: file.id, leadType: t.id }, fail)}>
-                {t.label}
+                <TypePill label={t.label} color={t.color} />
                 {cardType(file) === t.id && <span className="ml-auto pl-3 text-xs text-muted-foreground">{file.leadType ? 'set' : 'now'}</span>}
               </DropdownMenuItem>
             ))}

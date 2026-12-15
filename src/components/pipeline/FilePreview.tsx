@@ -14,7 +14,8 @@ import { useAddQuickNote, type FileNotes } from '@/lib/api/pipelineNotes'
 import { useAddTask, useToggleTask } from '@/lib/api/tasks'
 import type { Task } from '@/lib/api/types'
 import { ago, dueChip, hasOverdue, initials } from '@/lib/pipeline/hover'
-import { columnInfo, columnOf, typeLine } from '@/lib/pipeline/views'
+import { columnInfo, columnOf } from '@/lib/pipeline/views'
+import { TypeTag } from './TypeTag'
 import type { PipelineFile } from './FileCard'
 
 export interface PreviewData {
@@ -113,7 +114,11 @@ function PreviewPanel({ file, data, side, onTyping, onClose }: { file: PipelineF
       <div className="flex items-start justify-between gap-3 border-b border-border/70 px-4 pt-3.5 pb-3">
         <div className="min-w-0">
           <p className="truncate text-[15px] font-semibold">{file.name}</p>
-          <p className="truncate text-muted-foreground">{[column && columnInfo(column).label, typeLine(file), lo && `LO ${lo}`].filter(Boolean).join(' · ')}</p>
+          <p className="flex min-w-0 items-center gap-1 text-muted-foreground">
+            {column && <span className="shrink-0">{columnInfo(column).label} ·</span>}
+            <TypeTag file={file} />
+            {lo && <span className="truncate">· LO {lo}</span>}
+          </p>
         </div>
         <Link to={`/loans/${file.id}`} className="shrink-0 rounded-lg border border-border px-2.5 py-1 text-[12px] font-semibold hover:border-primary/40">
           Open file

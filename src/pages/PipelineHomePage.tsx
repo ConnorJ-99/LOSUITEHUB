@@ -19,6 +19,7 @@ import { ApplicationLinkButton } from '@/components/applications/ApplicationLink
 import { useNewLead } from '@/components/leads/new-lead-context'
 import { Amount, CardMenu, FileCard, Tag, type PipelineFile } from '@/components/pipeline/FileCard'
 import { HoverPreview, PreviewProvider } from '@/components/pipeline/FilePreview'
+import { TypeTag } from '@/components/pipeline/TypeTag'
 import { useStageChanger } from '@/components/pipeline/useStageChanger'
 import { PipelineTasks } from '@/components/queue/PipelineTasks'
 import { useBoardFiles } from '@/lib/api/board'
@@ -51,7 +52,6 @@ import {
   sortFiles,
   stageAge,
   TABS,
-  typeLine,
   type Attention,
   type ChipId,
   type ColumnId,
@@ -630,9 +630,9 @@ function FileTable({ files, total, now, onMove }: { files: PipelineFile[]; total
                     <Link to={`/loans/${f.id}`} className="block truncate font-semibold hover:underline">
                       {f.name}
                     </Link>
-                    <span className="block truncate text-[12px] text-muted-foreground">
-                      {typeLine(f)}
-                      {f.priority && ' · Priority'}
+                    <span className="flex min-w-0 items-center gap-1 text-[12px] text-muted-foreground">
+                      <TypeTag file={f} />
+                      {f.priority && <span className="truncate">· Priority</span>}
                     </span>
                   </th>
                   <td className={cell}>

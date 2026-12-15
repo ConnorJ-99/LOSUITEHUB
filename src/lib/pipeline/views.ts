@@ -152,9 +152,16 @@ export const nextStep = (f: ViewFile) => f.nextTask?.title.trim() || statusOf(f)
 
 /** "Purchase · CONV", "HELOC". */
 export function typeLine(f: CardFile): string {
+  const t = typeTag(f)
+  return t.purpose ? `${t.purpose} · ${t.label}` : t.label
+}
+
+/** The same as typeLine in parts, for the colored loan-type tag: purpose words (none for a HELOC), the type's label and its color. */
+export function typeTag(f: CardFile): { purpose: string | null; label: string; color: string } {
   const p = purposePipeline(f.purpose)
-  if (p === 'heloc') return f.purpose === 'heloan' ? 'HELOAN' : 'HELOC'
-  return `${p === 'purchase' ? 'Purchase' : 'Refinance'} · ${leadTypeInfo(cardType(f)).label}`
+  const info = leadTypeInfo(p === 'heloc' ? 'heloc' : cardType(f))
+  if (p === 'heloc') return { purpose: null, label: f.purpose === 'heloan' ? 'HELOAN' : 'HELOC', color: info.color }
+  return { purpose: p === 'purchase' ? 'Purchase' : 'Refinance', label: info.label, color: info.color }
 }
 
 /** The card's amount: the approved maximum while they shop, else the loan amount, else the price. */

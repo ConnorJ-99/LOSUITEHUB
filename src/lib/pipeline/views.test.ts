@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { amountOf, columnOf, dropOn, limitsLine, matchesChip, needsAttention, nextStep, sortFiles, stageAge, statusOf, tabOf, typeLine, type ViewFile } from './views'
+import { amountOf, columnOf, dropOn, limitsLine, matchesChip, needsAttention, nextStep, sortFiles, stageAge, statusOf, tabOf, typeLine, typeTag, type ViewFile } from './views'
 
 const now = new Date('2026-12-14T18:00:00Z')
 const ago = (d: number) => new Date(now.getTime() - d * 86_400_000).toISOString()
@@ -63,6 +63,8 @@ describe('the card', () => {
     expect(typeLine(file({ mortgageType: 'fha' }))).toBe('Purchase · FHA')
     expect(typeLine(file({ purpose: 'refinance_cash_out' }))).toBe('Refinance · CONV')
     expect(typeLine(file({ purpose: 'heloc' }))).toBe('HELOC')
+    expect(typeTag(file({ mortgageType: 'va' }))).toEqual({ purpose: 'Purchase', label: 'VA', color: '#6d28d9' })
+    expect(typeTag(file({ purpose: 'heloan' }))).toEqual({ purpose: null, label: 'HELOAN', color: '#15803d' })
     expect(amountOf(file())).toEqual({ value: null, max: false })
     expect(amountOf(file({ stage: 'pre_approved', loanAmount: 5, maxPrice: 800000 }))).toEqual({ value: 800000, max: true })
     expect(amountOf(file({ stage: 'pre_approved', loanAmount: 5, maxPrice: 800000, nextAction: 'property_found' }))).toEqual({ value: 5, max: false })
