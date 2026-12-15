@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { DndContext, DragOverlay, KeyboardSensor, MouseSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
 import { useIsFetching, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangleIcon, ChevronDownIcon, PlusIcon, RefreshCwIcon, SearchIcon } from 'lucide-react'
+import { AlertTriangleIcon, ChevronDownIcon, PlusIcon, RefreshCwIcon, SearchIcon, XIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from 'cn'
 import {
@@ -33,6 +33,7 @@ import { matchesLoanNumber } from '@/lib/loans/numbers'
 import { boardStats, cardType, matchesQuick, matchesSearch, sortCards } from '@/lib/pipeline/card'
 import { LEAD_TYPES, type LeadTypeId } from '@/lib/pipeline/leadType'
 import { applyOrder, BOARD_SORTS, isBoardSort, newestFirst, placeCard, prune, type BoardSortId, type PlacedOrder } from '@/lib/pipeline/order'
+import { attentionReason, pruneHidden, splitHidden, type HiddenAttention } from '@/lib/pipeline/attentionHidden'
 import type { PipelineStage } from '@/lib/pipeline/stages'
 import {
   CHIPS,
@@ -268,7 +269,7 @@ export function PipelineHomePage() {
             <Figure label="Closing this month" value={String(totals.closingThisMonth)} on={extras.has('closing_month')} onClick={() => toggleExtra('closing_month')} />
             <Figure label="Priority files" value={String(active.filter((f) => f.priority).length)} on={extras.has('priority')} onClick={() => toggleExtra('priority')} />
           </div>
-          <AttentionCard items={attention} />
+          <AttentionCard items={attention} userId={userId} />
           <div role="tablist" aria-label="Pipeline" className="-mb-1 flex gap-1 overflow-x-auto border-b [scrollbar-width:none] border-border">
             {TABS.map((t) => (
               <button key={t.id} type="button" role="tab" aria-selected={t.id === tab} onClick={() => setTab(t.id)} className={cn('-mb-px shrink-0 border-b-2 px-3.5 pt-1 pb-2 text-[13.5px] font-medium transition-colors', t.id === tab ? 'border-primary font-semibold text-primary' : 'border-transparent text-muted-foreground hover:text-foreground')}>
@@ -405,9 +406,34 @@ function PickMenu({ label, value, all, options, onChange, plain = false }: { lab
 
 const WHEN = { red: 'text-urgent', amber: 'text-[#8A5300]', grey: 'text-muted-foreground' }
 
-function AttentionCard({ items }: { items: Attention[] }) {
+/** Closed "Needs attention" lines, kept on this computer for that login (src/lib/pipeline/attentionHidden.ts). */
+function useHiddenAttention(userId: string, items: Attention[]): [HiddenAttention, (a: Attention) => void, () => void] {
+  const key = `mpshq.pipe.attnHidden.${userId}`
+  const [hidden, setHidden] = useState<HiddenAttention>(() => {
+    try {
+      return JSON.parse(localStorage.getItem(key) ?? '{}') as HiddenAttention
+    } catch {
+      return {}
+    }
+  })
+  const save = (next: HiddenAttention) => {
+    setHidden(next)
+    try {
+      localStorage.setItem(key, JSON.stringify(next))
+    } catch {
+      // Not remembered; harmless.
+    }
+  }
+  const close = (a: Attention) => save({ ...pruneHidden(hidden, items), [a.key]: attentionReason(a) })
+  const showAll = () => save({})
+  return [hidden, close, showAll]
+}
+
+function AttentionCard({ items, userId }: { items: Attention[]; userId: string }) {
   const [all, setAll] = useState(false)
-  const rows = all ? items : items.slice(0, ATTENTION_SHOWN)
+  const [hidden, close, showHidden] = useHiddenAttention(userId, items)
+  const { shown, hiddenCount } = splitHidden(items, hidden)
+  const rows = all ? shown : shown.slice(0, ATTENTION_SHOWN)
   return (
     <section aria-labelledby="attention" className="rounded-xl border border-border bg-white px-4 py-3 shadow-card">
       <div className="flex items-baseline justify-between gap-3">
@@ -416,22 +442,31 @@ function AttentionCard({ items }: { items: Attention[] }) {
         </h2>
         <PipelineTasks link />
       </div>
-      {items.length === 0 && <p className="pt-1 text-[13px] text-muted-foreground">Nothing due, and no file is past its stage deadline.</p>}
+      {shown.length === 0 && <p className="pt-1 text-[13px] text-muted-foreground">{items.length ? 'Nothing left: every line is closed.' : 'Nothing due, and no file is past its stage deadline.'}</p>}
       <ul className={cn('mt-2', all && 'max-h-[340px] overflow-y-auto')}>
         {rows.map((a) => (
-          <AttentionRow key={a.key} item={a} />
+          <AttentionRow key={a.key} item={a} onClose={() => close(a)} />
         ))}
       </ul>
-      {items.length > ATTENTION_SHOWN && (
-        <button type="button" onClick={() => setAll((x) => !x)} className="border-t border-border/70 pt-2 text-[13px] text-muted-foreground hover:text-foreground">
-          {all ? 'Show fewer' : `+ ${items.length - ATTENTION_SHOWN} more`}
-        </button>
+      {(shown.length > ATTENTION_SHOWN || hiddenCount > 0) && (
+        <div className="flex items-center gap-4 border-t border-border/70 pt-2 text-[13px] text-muted-foreground">
+          {shown.length > ATTENTION_SHOWN && (
+            <button type="button" onClick={() => setAll((x) => !x)} className="hover:text-foreground">
+              {all ? 'Show fewer' : `+ ${shown.length - ATTENTION_SHOWN} more`}
+            </button>
+          )}
+          {hiddenCount > 0 && (
+            <button type="button" onClick={showHidden} aria-label={`${hiddenCount} closed: show again`} className="ml-auto hover:text-foreground" title="Closed lines come back on their own when the file moves stage or the reason changes">
+              {hiddenCount} closed · Show again
+            </button>
+          )}
+        </div>
       )}
     </section>
   )
 }
 
-function AttentionRow({ item: a }: { item: Attention }) {
+function AttentionRow({ item: a, onClose }: { item: Attention; onClose: () => void }) {
   const toggle = useToggleTask(a.loanId)
   const done = () =>
     toggle.mutate(
@@ -454,6 +489,9 @@ function AttentionRow({ item: a }: { item: Attention }) {
         <span className="rounded-full bg-muted px-2.5 py-0.5 text-[12px] text-muted-foreground max-md:hidden">{a.stage}</span>
         <span className={cn('text-right text-[13px] font-semibold', WHEN[a.tone])}>{a.when}</span>
       </Link>
+      <button type="button" onClick={onClose} aria-label={`Close: ${a.name}, ${a.what}`} title="Close this line. It comes back if the file moves stage or the reason changes." className="-mr-1 shrink-0 rounded-md p-1 text-muted-foreground/70 transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+        <XIcon className="size-4" />
+      </button>
     </li>
   )
 }
