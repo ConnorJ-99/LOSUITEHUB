@@ -15,9 +15,7 @@ The owner (Connor) is a licensed loan officer, not a software engineer. Explain 
 
 This section wins over anything older below. Off means hidden, never deleted: the code and every row of data stay, and each switch is in `src/lib/features.ts` with its date and what it covers. Update this section whenever a switch changes.
 
-**Sidebar:** New Lead · Pipeline (home) · Estimates · Closed loans · Reports · Product Search · Agent Studio · Media · Settings (Lenders opens from Settings).
-
-**On:** `agentStudio` (Agent Studio and Media, 2026-12-15: each loan officer's own Grok agents; see its decision entry).
+**Sidebar:** New Lead · Pipeline (home) · Estimates · Closed loans · Reports · Product Search · Agent Studio (Soon) · Media (Soon) · Settings (Lenders opens from Settings).
 
 **File tabs:** Overview · Loan info & dates · 1003 · AI Assistant (Income, and Contract on purchases) · Conditions (with Files under it) · Letters (purchases) · Notes · MyHome. Closed files swap Conditions for Files, drop Letters and add Loans. Nurture files show Nurture, MyHome, 1003, Conditions, Notes and Properties.
 
@@ -32,6 +30,7 @@ This section wins over anything older below. Off means hidden, never deleted: th
 | `messageDrafts` | Every drafted message and copy-text box |
 | `zuopSend` | Send to Zuop CRM on a file |
 | `ghl`, `inbox`, `clientDrafts`, `nurtureAutomation`, `webLeads`, `pages`, `refiWatch`, `reviewRequests`, `applicationThanks` | The CRM parts (see "LOS cleanup") |
+| `agentStudio` | Agent Studio and Media (Connor, 2026-12-15: "we dont have it yet"): still in the sidebar marked Soon; their pages say "Coming soon" |
 | `uploadReview`, `assistant`, `compPlans` | The AI review of uploads, the Loan Officer Assistant chat, lender comp plans |
 
 `/apply` still opens for a borrower signed in to MyHome with "New applications" on.

@@ -105,6 +105,7 @@ export function Sidebar({ user, collapsed, onToggleCollapsed, onNavigate }: Side
                     {item.unreadBadge && collapsed && !!unread.data && <span className="absolute -top-1 -right-1 size-2 rounded-full bg-primary" aria-label={`${unread.data} unread`} />}
                   </span>
                   {!collapsed && item.label}
+                  {item.soon && !collapsed && <span className="ml-auto rounded-full bg-white/10 px-1.5 py-px text-[10px] font-semibold tracking-wide text-white/70 uppercase">Soon</span>}
                   {item.unreadBadge && !collapsed && !!unread.data && (
                     <span className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-[0.7rem] font-semibold text-primary-foreground tabular-nums" aria-label={`${unread.data} unread`}>
                       {unread.data}

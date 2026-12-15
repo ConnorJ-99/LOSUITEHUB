@@ -133,10 +133,12 @@ export const FEATURES = {
   /** "Send to Zuop CRM" on a file (off 2026-12-13). The automatic send when a file closes is a database trigger and isn't affected. */
   zuopSend: false,
   /**
-   * Agent Studio and Media (on 2026-12-15, Connor): the AI team (Captain,
-   * Emily, Quincy, James) in the 3D office at /agent-studio, and /media where
-   * their posts and content wait for Approve, Edit or Send back. Sample data
-   * kept in the browser until the bots are connected; nothing is sent.
+   * Agent Studio and Media (built 2026-12-15; "coming soon" 2026-12-15, Connor:
+   * "make the ai agents and media as coming soon, we dont have it yet"). Off =
+   * both stay in the sidebar marked Soon and their pages say "Coming soon".
+   * On = each loan officer's own Grok agents in the 3D office at
+   * /agent-studio, and /media for their words, pictures and videos. Needs the
+   * grok_connections script, the agents function and GROK_AGENTS_URL first.
    */
-  agentStudio: true,
+  agentStudio: false,
 } as const

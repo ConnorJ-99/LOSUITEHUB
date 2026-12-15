@@ -24,6 +24,8 @@ export interface NavItem {
   icon: LucideIcon
   /** Shows the count of unread texts and emails next to the label. */
   unreadBadge?: boolean
+  /** Shows "Soon": the page says it's coming soon. */
+  soon?: boolean
 }
 
 export interface NavSection {
@@ -48,13 +50,9 @@ export const navSections: NavSection[] = [
       { to: '/closed-loans', label: 'Closed loans', icon: LandmarkIcon },
       { to: '/reports', label: 'Reports', icon: ChartColumnIcon },
       { to: '/product-search', label: 'Product Search', icon: SearchIcon },
-      // Agent Studio and Media (Connor, 2026-12-15).
-      ...(FEATURES.agentStudio
-        ? [
-            { to: '/agent-studio', label: 'Agent Studio', icon: BotIcon },
-            { to: '/media', label: 'Media', icon: ImageIcon },
-          ]
-        : []),
+      // Agent Studio and Media (Connor, 2026-12-15): shown as "Soon" until agentStudio is on.
+      { to: '/agent-studio', label: 'Agent Studio', icon: BotIcon, soon: !FEATURES.agentStudio },
+      { to: '/media', label: 'Media', icon: ImageIcon, soon: !FEATURES.agentStudio },
       ...(FEATURES.quickLinks ? [{ to: '/quick-links', label: 'Quick Links', icon: ExternalLinkIcon }] : []),
     ],
   },
