@@ -263,7 +263,7 @@ export function PipelineHomePage() {
 
       {view === 'board' && (
         <>
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
             <Figure label="Active files" value={String(totals.count)} lead />
             <Figure label="Pipeline volume" value={formatCompactCurrency(totals.volume)} />
             <Figure label="Closing this month" value={String(totals.closingThisMonth)} on={extras.has('closing_month')} onClick={() => toggleExtra('closing_month')} />
@@ -369,11 +369,11 @@ function TaskChip({ label, title, n, on, onClick, red = false }: { label: string
 function Figure({ label, value, on, onClick, lead }: { label: string; value: string; on?: boolean; onClick?: () => void; lead?: boolean }) {
   const inside = (
     <>
-      <span className="block text-[12.5px] font-medium text-muted-foreground">{label}</span>
-      <span className="mt-1 block text-[28px] leading-none font-bold tracking-[-0.03em] tabular-nums">{value}</span>
+      <span className="truncate text-[12px] font-medium text-muted-foreground">{label}</span>
+      <span className="text-[17px] leading-none font-bold tracking-[-0.02em] tabular-nums">{value}</span>
     </>
   )
-  const style = cn('rounded-2xl border px-4 py-3 text-left shadow-card transition-colors', lead ? 'bg-gradient-to-br from-[#E4EAFF] via-[#F3F6FF] to-white' : 'bg-white', on ? 'border-primary ring-1 ring-primary' : 'border-border')
+  const style = cn('flex items-center justify-between gap-3 rounded-xl border px-3 py-2 text-left shadow-card transition-colors', lead ? 'bg-gradient-to-br from-[#E4EAFF] via-[#F3F6FF] to-white' : 'bg-white', on ? 'border-primary ring-1 ring-primary' : 'border-border')
   if (!onClick) return <div className={style}>{inside}</div>
   return (
     <button type="button" aria-pressed={on} onClick={onClick} title={on ? 'Show every file' : 'Show only these'} className={cn(style, 'hover:border-primary/40')}>
@@ -435,32 +435,32 @@ function AttentionCard({ items, userId }: { items: Attention[]; userId: string }
   const { shown, hiddenCount } = splitHidden(items, hidden)
   const rows = all ? shown : shown.slice(0, ATTENTION_SHOWN)
   return (
-    <section aria-labelledby="attention" className="rounded-xl border border-border bg-white px-4 py-3 shadow-card">
-      <div className="flex items-baseline justify-between gap-3">
-        <h2 id="attention" className="text-[15px] font-semibold">
-          Needs attention today
+    <section aria-labelledby="attention" className="rounded-xl border border-border bg-white px-3 py-1 shadow-card">
+      {/* One thin line: the title, the empty message, then + more, Show again and View all tasks. */}
+      <div className="flex min-h-7 flex-wrap items-center gap-x-4 gap-y-0.5 text-[13px]">
+        <h2 id="attention" className="font-semibold">
+          Needs attention today{shown.length > 0 && <span className="ml-1.5 font-normal text-muted-foreground tabular-nums">{shown.length}</span>}
         </h2>
+        {shown.length === 0 && <p className="min-w-0 truncate text-muted-foreground">{items.length ? 'Nothing left: every line is closed.' : 'Nothing due, and no file is past its stage deadline.'}</p>}
+        <span className="flex-1" />
+        {shown.length > ATTENTION_SHOWN && (
+          <button type="button" onClick={() => setAll((x) => !x)} className="text-muted-foreground hover:text-foreground">
+            {all ? 'Show fewer' : `+ ${shown.length - ATTENTION_SHOWN} more`}
+          </button>
+        )}
+        {hiddenCount > 0 && (
+          <button type="button" onClick={showHidden} aria-label={`${hiddenCount} closed: show again`} className="text-muted-foreground hover:text-foreground" title="Closed lines come back on their own when the file moves stage or the reason changes">
+            {hiddenCount} closed · Show again
+          </button>
+        )}
         <PipelineTasks link />
       </div>
-      {shown.length === 0 && <p className="pt-1 text-[13px] text-muted-foreground">{items.length ? 'Nothing left: every line is closed.' : 'Nothing due, and no file is past its stage deadline.'}</p>}
-      <ul className={cn('mt-2', all && 'max-h-[340px] overflow-y-auto')}>
-        {rows.map((a) => (
-          <AttentionRow key={a.key} item={a} onClose={() => close(a)} />
-        ))}
-      </ul>
-      {(shown.length > ATTENTION_SHOWN || hiddenCount > 0) && (
-        <div className="flex items-center gap-4 border-t border-border/70 pt-2 text-[13px] text-muted-foreground">
-          {shown.length > ATTENTION_SHOWN && (
-            <button type="button" onClick={() => setAll((x) => !x)} className="hover:text-foreground">
-              {all ? 'Show fewer' : `+ ${shown.length - ATTENTION_SHOWN} more`}
-            </button>
-          )}
-          {hiddenCount > 0 && (
-            <button type="button" onClick={showHidden} aria-label={`${hiddenCount} closed: show again`} className="ml-auto hover:text-foreground" title="Closed lines come back on their own when the file moves stage or the reason changes">
-              {hiddenCount} closed · Show again
-            </button>
-          )}
-        </div>
+      {rows.length > 0 && (
+        <ul className={cn(all && 'max-h-[300px] overflow-y-auto')}>
+          {rows.map((a) => (
+            <AttentionRow key={a.key} item={a} onClose={() => close(a)} />
+          ))}
+        </ul>
       )}
     </section>
   )
@@ -477,7 +477,7 @@ function AttentionRow({ item: a, onClose }: { item: Attention; onClose: () => vo
       },
     )
   return (
-    <li className="flex items-center gap-3 border-t border-border/70 py-2 text-[14px]">
+    <li className="flex items-center gap-3 border-t border-border/70 py-1 text-[13px]">
       {a.taskId ? (
         <button type="button" disabled={toggle.isPending} onClick={done} aria-label={`Mark done: ${a.what}`} title="Mark this task done" className="size-[18px] shrink-0 rounded-full border border-muted-foreground/60 hover:border-primary hover:bg-accent" />
       ) : (
@@ -486,10 +486,10 @@ function AttentionRow({ item: a, onClose }: { item: Attention; onClose: () => vo
       <Link to={`/loans/${a.loanId}`} className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 md:grid-cols-[190px_minmax(0,1fr)_auto_110px]">
         <span className="truncate font-semibold hover:underline">{a.name}</span>
         <span className="truncate text-foreground/80 max-md:order-last max-md:col-span-2 max-md:text-[13px]">{a.what}</span>
-        <span className="rounded-full bg-muted px-2.5 py-0.5 text-[12px] text-muted-foreground max-md:hidden">{a.stage}</span>
+        <span className="rounded-full bg-muted px-2 py-px text-[11.5px] text-muted-foreground max-md:hidden">{a.stage}</span>
         <span className={cn('text-right text-[13px] font-semibold', WHEN[a.tone])}>{a.when}</span>
       </Link>
-      <button type="button" onClick={onClose} aria-label={`Close: ${a.name}, ${a.what}`} title="Close this line. It comes back if the file moves stage or the reason changes." className="-mr-1 shrink-0 rounded-md p-1 text-muted-foreground/70 transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+      <button type="button" onClick={onClose} aria-label={`Close: ${a.name}, ${a.what}`} title="Close this line. It comes back if the file moves stage or the reason changes." className="-mr-1 shrink-0 rounded-md p-0.5 text-muted-foreground/70 transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
         <XIcon className="size-4" />
       </button>
     </li>
