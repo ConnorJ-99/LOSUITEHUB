@@ -1,0 +1,7 @@
+# Supabase CLI settings for this project's Edge Functions.
+# Only functions listed here differ from the default (Verify JWT on).
+
+# grok-tools is called by Grok with a personal mpsg_ key, not a Supabase login,
+# and checks that key itself (Settings → Grok; Connor, 2026-12-15).
+[functions.grok-tools]
+verify_jwt = false

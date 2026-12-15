@@ -319,3 +319,47 @@ export function gateTool(name: unknown, access: Access): Checked<ToolDef> {
 
 /** The line in the loan change log's reason column. */
 export const changeReason = (person: string, tool: string) => `Done by Grok for ${person} (${tool})`.slice(0, 200)
+
+// ---------------------------------------------------------------------------
+// GET with a valid key: the actions it accepts and the JSON for each one
+// ---------------------------------------------------------------------------
+
+const EXAMPLE_LOAN = '00000000-0000-0000-0000-000000000000'
+/** A sample `arguments` object per tool, for the GET help. */
+export const EXAMPLE_ARGS: Record<string, Record<string, unknown>> = {
+  list_files: { search: 'Smith', stage: 'processing', includeClosed: false },
+  get_file: { loanId: EXAMPLE_LOAN },
+  create_task: { loanId: EXAMPLE_LOAN, title: 'Order appraisal', dueOn: '2026-12-20' },
+  complete_task: { taskId: EXAMPLE_LOAN },
+  add_note: { loanId: EXAMPLE_LOAN, body: 'Borrower sent November pay stubs.' },
+  move_stage: { loanId: EXAMPLE_LOAN, stage: 'processing' },
+  update_loan_details: { loanId: EXAMPLE_LOAN, changes: { loan_amount: 350000, note_rate: 6.875 } },
+  rename_document: { documentId: EXAMPLE_LOAN, name: 'Pay stub Nov 2026' },
+  move_document: { documentId: EXAMPLE_LOAN, conditionId: EXAMPLE_LOAN },
+}
+
+/** What a GET with a valid key returns: every action, whether this key may use it, and the exact JSON to POST. */
+export function describeActions(access: Access) {
+  return {
+    server: 'MPS-HQ grok-tools (MCP over HTTP)',
+    howToCall:
+      'POST to this same address with headers Authorization: Bearer <your mpsg_ key> and Content-Type: application/json, and a JSON-RPC 2.0 body. MCP clients (Grok) send initialize, then tools/list, then tools/call. Each action below shows its tools/call body.',
+    otherMethods: {
+      initialize: { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: PROTOCOL_VERSIONS[0], capabilities: {}, clientInfo: { name: 'grok', version: '1' } } },
+      'tools/list': { jsonrpc: '2.0', id: 2, method: 'tools/list' },
+    },
+    actions: TOOLS.map((t) => ({
+      name: t.name,
+      title: t.title,
+      description: t.description,
+      switch: PERMISSION_LABEL[t.permission],
+      allowedForThisKey: access[t.permission],
+      inputSchema: t.inputSchema,
+      request: { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: t.name, arguments: EXAMPLE_ARGS[t.name] ?? {} } },
+    })),
+    reply: { jsonrpc: '2.0', id: 3, result: { content: [{ type: 'text', text: '…what happened, or the reason it did not…' }], isError: 'true only when nothing was done' } },
+  }
+}
+
+/** An MCP client asking for a server-sent event stream (not offered here) rather than a person or script asking for the help. */
+export const wantsEventStream = (accept: string | null | undefined) => /text\/event-stream/i.test(accept ?? '') && !/application\/json/i.test(accept ?? '')

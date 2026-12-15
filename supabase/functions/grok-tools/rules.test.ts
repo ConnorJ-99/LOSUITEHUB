@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import {
   bearerKey,
   changeReason,
+  describeActions,
+  EXAMPLE_ARGS,
   checkDate,
   checkLoanChanges,
   checkNote,
@@ -19,6 +21,7 @@ import {
   SSN_REFUSED,
   TOOLS,
   type Access,
+  wantsEventStream,
 } from './rules'
 
 const KEY = 'mpsg_' + 'a1'.repeat(32)
@@ -159,5 +162,29 @@ describe('MCP messages', () => {
   })
   it('writes the change log reason', () => {
     expect(changeReason('Connor', 'add_note')).toBe('Done by Grok for Connor (add_note)')
+  })
+})
+
+describe('GET help', () => {
+  it('lists every action with its JSON, marking what this key may use', () => {
+    const help = describeActions({ ...none, notes: true })
+    expect(help.actions.map((a) => a.name)).toEqual(TOOLS.map((t) => t.name))
+    const note = help.actions.find((a) => a.name === 'add_note')!
+    expect(note.allowedForThisKey).toBe(true)
+    expect(help.actions.find((a) => a.name === 'list_files')!.allowedForThisKey).toBe(false)
+    expect(note.request).toEqual({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'add_note', arguments: EXAMPLE_ARGS.add_note } })
+  })
+  it('every example passes its own checks', () => {
+    for (const t of TOOLS) expect(EXAMPLE_ARGS[t.name], t.name).toBeDefined()
+    expect(checkTask(EXAMPLE_ARGS.create_task, '2026-12-15').ok).toBe(true)
+    expect(checkNote(EXAMPLE_ARGS.add_note).ok).toBe(true)
+    expect(checkStage(EXAMPLE_ARGS.move_stage).ok).toBe(true)
+    expect(checkLoanChanges(EXAMPLE_ARGS.update_loan_details).ok).toBe(true)
+  })
+  it("tells an MCP client's stream request apart from a plain GET", () => {
+    expect(wantsEventStream('text/event-stream')).toBe(true)
+    expect(wantsEventStream('application/json, text/event-stream')).toBe(false)
+    expect(wantsEventStream(null)).toBe(false)
+    expect(wantsEventStream('*/*')).toBe(false)
   })
 })

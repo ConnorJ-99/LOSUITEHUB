@@ -22,6 +22,7 @@ import {
   checkNote,
   checkStage,
   checkTask,
+  describeActions,
   gateTool,
   initializeResult,
   isId,
@@ -34,6 +35,7 @@ import {
   toolText,
   type Access,
   type RpcRequest,
+  wantsEventStream,
 } from './rules.ts'
 
 const sql = postgres(Deno.env.get('SUPABASE_DB_URL')!, { prepare: false, max: 2, idle_timeout: 20 })
@@ -274,12 +276,16 @@ async function answer(req: RpcRequest, person: Person) {
 }
 
 Deno.serve(async (request) => {
-  // No server-to-Grok stream and no sessions: only POST.
-  if (request.method !== 'POST') return new Response(null, { status: 405, headers: { Allow: 'POST' } })
+  // No server-to-Grok stream and no sessions. GET (with a valid key) lists the actions; an MCP client's GET for a stream gets 405, as the MCP spec asks.
+  if (request.method === 'GET' && wantsEventStream(request.headers.get('Accept'))) return new Response(null, { status: 405, headers: { Allow: 'GET, POST' } })
+  if (request.method !== 'POST' && request.method !== 'GET') return new Response(null, { status: 405, headers: { Allow: 'GET, POST' } })
 
+  // The header must be exactly "Bearer mpsg_<64 hex>", and that key must be live in grok_tool_access.
   const key = bearerKey(request.headers.get('Authorization'))
   const person = key ? await findPerson(key).catch(() => null) : null
   if (!person) return json(401, rpcError(null, -32001, 'This MPS-HQ key is not on. Make a new one in MPS-HQ → Settings → Grok and paste it into Grok.'))
+
+  if (request.method === 'GET') return json(200, describeActions(person.access))
 
   const body = await request.json().catch(() => undefined)
   const req = readRpc(body)
