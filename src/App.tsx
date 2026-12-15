@@ -38,6 +38,8 @@ import { ProductSearchPage } from '@/pages/ProductSearchPage'
 import { EstimatesPage, QuickQuoteRedirect } from '@/pages/EstimatesPage'
 import { RefiBenchmarksPage } from '@/pages/RefiBenchmarksPage'
 import { SettingsPage } from '@/pages/SettingsPage'
+import { AgentStudioPage } from '@/pages/AgentStudioPage'
+import { MediaPage } from '@/pages/MediaPage'
 import { FEATURES } from '@/lib/features'
 
 /** Shows the sign-in page until there's a session, then the app shell (team logins only). */
@@ -114,6 +116,8 @@ const router = createBrowserRouter([
       { path: 'closed-register', element: <Navigate to="/reports?tab=register" replace /> },
       { path: 'admin/metrics', element: <Navigate to="/reports?tab=production" replace /> },
       { path: 'refi-watch/benchmarks', element: offOr(FEATURES.refiWatch, <RefiBenchmarksPage />) },
+      { path: 'agent-studio', element: offOr(FEATURES.agentStudio, <AgentStudioPage />) },
+      { path: 'media', element: offOr(FEATURES.agentStudio, <MediaPage />) },
       { path: 'settings', element: <SettingsPage /> },
       { path: 'dev/components', element: <ComponentLibraryPage /> },
       { path: 'dev/loan-file', element: <LoanFileGalleryPage /> },

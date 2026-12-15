@@ -1,9 +1,11 @@
 import {
+  BotIcon,
   ChartColumnIcon,
   CalculatorIcon,
   ExternalLinkIcon,
   FileTextIcon,
   HandshakeIcon,
+  ImageIcon,
   KanbanIcon,
   LandmarkIcon,
   InboxIcon,
@@ -46,6 +48,13 @@ export const navSections: NavSection[] = [
       { to: '/closed-loans', label: 'Closed loans', icon: LandmarkIcon },
       { to: '/reports', label: 'Reports', icon: ChartColumnIcon },
       { to: '/product-search', label: 'Product Search', icon: SearchIcon },
+      // Agent Studio and Media (Connor, 2026-12-15).
+      ...(FEATURES.agentStudio
+        ? [
+            { to: '/agent-studio', label: 'Agent Studio', icon: BotIcon },
+            { to: '/media', label: 'Media', icon: ImageIcon },
+          ]
+        : []),
       ...(FEATURES.quickLinks ? [{ to: '/quick-links', label: 'Quick Links', icon: ExternalLinkIcon }] : []),
     ],
   },
