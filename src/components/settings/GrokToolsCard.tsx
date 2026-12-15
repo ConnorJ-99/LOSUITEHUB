@@ -35,7 +35,7 @@ export function GrokToolsCard({ organizationId }: { organizationId: string }) {
   return (
     <Card
       title="Grok"
-      description="Let your own Grok Build agents (Captain, Emily…) work in MPS-HQ when you talk to them in Grok. They act as you and see only your files. They can't delete anything, send anything to a borrower or store a Social Security number."
+      description="Let your own Grok Build agents (Captain, Emily…) work in MPS-HQ when you talk to them in Grok. They act as you and see only your files. They can add, never delete: they can't delete anything, send anything to a borrower or store a Social Security number."
       action={
         s && (
           <div className="flex gap-2">

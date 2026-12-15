@@ -18,6 +18,7 @@ import postgres from 'npm:postgres@3.4.5'
 import {
   bearerKey,
   changeReason,
+  checkClient,
   checkLoanChanges,
   checkNote,
   checkStage,
@@ -59,7 +60,7 @@ async function findPerson(key: string): Promise<Person | null> {
   const hash = await sha256Hex(key)
   const rows = await sql`
     select a.user_id, a.organization_id, coalesce(nullif(trim(p.full_name), ''), p.email) as name,
-           a.can_read, a.can_tasks, a.can_notes, a.can_stage, a.can_loan_details, a.can_documents
+           a.can_read, a.can_tasks, a.can_notes, a.can_stage, a.can_loan_details, a.can_documents, a.can_clients
     from public.grok_tool_access a
     join public.organization_members m on m.user_id = a.user_id and m.organization_id = a.organization_id
     join public.profiles p on p.id = a.user_id
@@ -71,7 +72,7 @@ async function findPerson(key: string): Promise<Person | null> {
     userId: r.user_id,
     organizationId: r.organization_id,
     name: r.name,
-    access: { read: r.can_read, tasks: r.can_tasks, notes: r.can_notes, stage: r.can_stage, loanDetails: r.can_loan_details, documents: r.can_documents },
+    access: { read: r.can_read, tasks: r.can_tasks, notes: r.can_notes, stage: r.can_stage, loanDetails: r.can_loan_details, documents: r.can_documents, clients: r.can_clients },
   }
 }
 
@@ -89,11 +90,42 @@ const refuse = (message: string): never => {
 }
 const NOT_FOUND = "No file with that id that this login can see. Use list_files for the loanId."
 
+/**
+ * One person, one record, across the whole company: create_client's check
+ * before the transaction becomes the person, since their login can't see
+ * other loan officers' clients. Only ids come back; what the person may see of
+ * them is read again as the person.
+ */
+interface CompanyCheck {
+  /** People in the company with the same email or phone. */
+  matchIds: string[]
+  /** The existing person's files that aren't closed or lost. */
+  openFileIds: string[]
+}
+async function companyCheck(tx: Tx, organizationId: string, args: Record<string, unknown>): Promise<CompanyCheck> {
+  const c = checkClient(args)
+  if (!c.ok) return { matchIds: [], openFileIds: [] }
+  if (c.value.existingContactId) {
+    const rows = await tx`
+      select l.id from public.loan_borrowers lb join public.loans l on l.id = lb.loan_id
+      where lb.contact_id = ${c.value.existingContactId} and l.organization_id = ${organizationId} and l.stage not in ('closed', 'lost')`
+    return { matchIds: [], openFileIds: rows.map((r) => r.id) }
+  }
+  const rows = await tx`
+    select c.id from public.contacts c
+    where c.organization_id = ${organizationId}
+      and ((${c.value.email}::text is not null and lower(c.email) = ${c.value.email}::text)
+        or (${c.value.phone10}::text is not null and right(c.phone_digits, 10) = ${c.value.phone10}::text))
+    order by c.created_at
+    limit 5`
+  return { matchIds: rows.map((r) => r.id), openFileIds: [] }
+}
+
 // ---------------------------------------------------------------------------
 // The tools (run inside the person's transaction; RLS applies to every query)
 // ---------------------------------------------------------------------------
 
-async function runTool(tx: Tx, tool: string, args: Record<string, unknown>, today: string): Promise<Done> {
+async function runTool(tx: Tx, tool: string, args: Record<string, unknown>, today: string, person: Person, company: CompanyCheck | null): Promise<Done> {
   switch (tool) {
     case 'list_files': {
       const search = typeof args.search === 'string' ? args.search.trim().slice(0, 80) : ''
@@ -211,6 +243,55 @@ async function runTool(tx: Tx, tool: string, args: Record<string, unknown>, toda
       if (!row) refuse("This login can't move that document.")
       return { text: `"${doc.file_name}" is now under the condition "${String(cond.body).slice(0, 80)}".`, loanId: doc.loan_id, log: { field: 'grok_document_moved', newValue: `${doc.file_name} → ${String(cond.body).slice(0, 120)}` } }
     }
+
+    case 'create_client': {
+      const c = checkClient(args)
+      if (!c.ok) return refuse(c.error)
+      const v = c.value
+      const check = company ?? { matchIds: [], openFileIds: [] }
+      let name = `${v.firstName} ${v.lastName}`
+      let priorLoanId: string | null = null
+      if (!v.existingContactId) {
+        if (check.matchIds.length) {
+          const seen = await tx`
+            select c.id as "contactId", trim(c.first_name || ' ' || c.last_name) as name,
+              coalesce((select json_agg(json_build_object('loanId', l.id, 'stage', l.stage) order by l.created_at desc)
+                        from public.loan_borrowers lb join public.loans l on l.id = lb.loan_id where lb.contact_id = c.id), '[]'::json) as files
+            from public.contacts c where c.id = any(${check.matchIds}::uuid[])`
+          if (!seen.length) refuse("This person is already in MPS-HQ (same email or phone) with another loan officer, so nothing was added. Ask in MPS-HQ who has them.")
+          refuse(
+            `Already in MPS-HQ (same email or phone), so nothing was added: one person, one record. ${JSON.stringify(seen)} ` +
+              'If this is a new loan for that same person (a repeat or refi with no open file), call create_client with their existingContactId.',
+          )
+        }
+      } else {
+        const [who] = await tx`select id, trim(first_name || ' ' || last_name) as name from public.contacts where id = ${v.existingContactId} and organization_id = ${person.organizationId}`
+        if (!who) refuse('No person with that id that this login can see.')
+        name = who.name
+        if (check.openFileIds.length) {
+          const open = await tx`select id as "loanId", stage from public.loans where id = any(${check.openFileIds}::uuid[])`
+          refuse(
+            open.length
+              ? `${name} already has an open file, so nothing was added: ${JSON.stringify(open)}. Work on that file instead.`
+              : `${name} already has an open file with another loan officer, so nothing was added.`,
+          )
+        }
+        const [prior] = await tx`
+          select l.id from public.loan_borrowers lb join public.loans l on l.id = lb.loan_id
+          where lb.contact_id = ${v.existingContactId} order by l.created_at desc limit 1`
+        priorLoanId = prior?.id ?? null
+      }
+      // The same database step as New Lead: the person (unless they're already here), the loan as this login's, the link.
+      const [made] = await tx`
+        select public.create_lead(${person.organizationId}::uuid, ${v.firstName}::text, ${v.lastName}::text, ${v.email}::text, ${v.phone}::text,
+          ${v.purpose}::public.loan_purpose, ${v.referralSource}::text, ${person.userId}::uuid, ${v.existingContactId}::uuid, ${priorLoanId}::uuid) as loan_id`
+      const [link] = await tx`select contact_id from public.loan_borrowers where loan_id = ${made.loan_id} and role = 'primary'`
+      return {
+        text: `Added ${name} as a new lead (${v.purpose}), assigned to you${priorLoanId ? ' and linked to their earlier loan' : ''}. Nothing was sent to them. loanId ${made.loan_id}, contactId ${link?.contact_id ?? v.existingContactId}.`,
+        loanId: made.loan_id,
+        log: { field: 'grok_client_added', newValue: `${name} (${v.purpose})${v.existingContactId ? ', person already in MPS-HQ' : ''}` },
+      }
+    }
   }
   return refuse(`Unknown tool ${tool}.`)
 }
@@ -233,8 +314,9 @@ async function callTool(person: Person, name: unknown, rawArgs: unknown) {
       await tx`select set_config('request.jwt.claims', ${claims}, true), set_config('request.jwt.claim.sub', ${person.userId}, true),
                       set_config('request.jwt.claim.role', 'authenticated', true), set_config('mps.change_reason', ${reason}, true)`
       await tx`set local statement_timeout = '15s'`
+      const company = tool.name === 'create_client' ? await companyCheck(tx, person.organizationId, args) : null
       await tx`set local role authenticated`
-      const out = await runTool(tx, tool.name, args, today)
+      const out = await runTool(tx, tool.name, args, today, person, company)
       await tx`reset role`
       if (out.log && out.loanId) {
         await tx`insert into public.loan_change_log (organization_id, loan_id, field, old_value, new_value, changed_by, reason)
@@ -244,8 +326,10 @@ async function callTool(person: Person, name: unknown, rawArgs: unknown) {
       return out
     })
   } catch (e) {
-    failure = e instanceof Refused ? e.message : 'MPS-HQ could not do that just now. Nothing was changed.'
-    if (!(e instanceof Refused)) console.error('grok-tools', tool.name, e)
+    // 42501: Row Level Security said no (for example a role that can't add files).
+    const denied = (e as { code?: string } | null)?.code === '42501'
+    failure = e instanceof Refused ? e.message : denied ? "This MPS-HQ login isn't allowed to do that. Nothing was changed." : 'MPS-HQ could not do that just now. Nothing was changed.'
+    if (!(e instanceof Refused) && !denied) console.error('grok-tools', tool.name, e)
   }
 
   try {

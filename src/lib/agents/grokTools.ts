@@ -2,7 +2,7 @@
 // through the grok-tools Edge Function (Connor, 2026-12-15). Keep the keys in
 // step with supabase/functions/grok-tools/rules.ts and grok_tools_set_permission().
 
-export type GrokPermission = 'read' | 'tasks' | 'notes' | 'stage' | 'loanDetails' | 'documents'
+export type GrokPermission = 'read' | 'tasks' | 'notes' | 'stage' | 'loanDetails' | 'documents' | 'clients'
 
 export const GROK_PERMISSIONS: readonly { key: GrokPermission; label: string; hint: string }[] = [
   { key: 'read', label: 'Read pipeline and files', hint: 'List your files and open one: facts, tasks, notes, conditions, documents' },
@@ -11,6 +11,7 @@ export const GROK_PERMISSIONS: readonly { key: GrokPermission; label: string; hi
   { key: 'stage', label: "Move a file's stage", hint: 'Active stages only; Closed, Lost and Nurture stay with you' },
   { key: 'loanDetails', label: 'Edit loan details', hint: 'Amount, price, rate, term, program, lender, loan numbers, next action' },
   { key: 'documents', label: 'Organize documents', hint: 'Rename, move between conditions' },
+  { key: 'clients', label: 'Add new clients', hint: 'New lead files assigned to you, like New Lead; never a second record for someone already in MPS-HQ' },
 ]
 
 export interface GrokToolsStatus {

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   bearerKey,
   changeReason,
+  checkClient,
   describeActions,
   EXAMPLE_ARGS,
   checkDate,
@@ -26,8 +27,8 @@ import {
 
 const KEY = 'mpsg_' + 'a1'.repeat(32)
 const LOAN = '11111111-2222-4333-8444-555555555555'
-const none: Access = { read: false, tasks: false, notes: false, stage: false, loanDetails: false, documents: false }
-const all: Access = { read: true, tasks: true, notes: true, stage: true, loanDetails: true, documents: true }
+const none: Access = { read: false, tasks: false, notes: false, stage: false, loanDetails: false, documents: false, clients: false }
+const all: Access = { read: true, tasks: true, notes: true, stage: true, loanDetails: true, documents: true, clients: true }
 
 describe('bearerKey', () => {
   it('reads a personal key from the header', () => {
@@ -82,6 +83,8 @@ describe('Social Security numbers', () => {
     expect(checkTask({ loanId: LOAN, title: 'Verify 123-45-6789' }, '2026-12-15')).toEqual({ ok: false, error: SSN_REFUSED })
     expect(checkLoanChanges({ loanId: LOAN, changes: { next_action: 'ssn 123456789' } })).toEqual({ ok: false, error: SSN_REFUSED })
     expect(renamedFile('a.pdf', 'Card 123-45-6789')).toEqual({ ok: false, error: SSN_REFUSED })
+    expect(checkClient({ firstName: 'Jane', lastName: 'TEST', phone: '2145550100', referralSource: 'ssn 123456789' })).toEqual({ ok: false, error: SSN_REFUSED })
+    expect(checkClient({ firstName: '123-45-6789', lastName: 'TEST', phone: '2145550100' })).toEqual({ ok: false, error: SSN_REFUSED })
   })
 })
 
@@ -134,6 +137,33 @@ describe('checkLoanChanges', () => {
   })
 })
 
+describe('checkClient', () => {
+  it('takes what New Lead asks for, cleaned', () => {
+    expect(checkClient({ firstName: ' Jane ', lastName: 'TEST', email: ' Jane@Example.com ', phone: '+1 (214) 555-0100' })).toEqual({
+      ok: true,
+      value: { existingContactId: null, firstName: 'Jane', lastName: 'TEST', email: 'jane@example.com', phone: '(214) 555-0100', phone10: '2145550100', purpose: 'purchase', referralSource: null },
+    })
+    const r = checkClient({ firstName: 'Jo', lastName: 'TEST', phone: '214.555.0100', purpose: 'heloc', referralSource: ' Pat Lee ' })
+    expect(r.ok && r.value).toMatchObject({ email: null, phone10: '2145550100', purpose: 'heloc', referralSource: 'Pat Lee' })
+  })
+  it('needs both names and an email or phone', () => {
+    expect(checkClient({ firstName: 'Jane', email: 'j@x.com' }).ok).toBe(false)
+    expect(checkClient({ firstName: 'Jane', lastName: 'TEST' }).ok).toBe(false)
+    expect(checkClient({ firstName: 'Jane', lastName: 'TEST', email: 'not-an-email' }).ok).toBe(false)
+    expect(checkClient({ firstName: 'Jane', lastName: 'TEST', phone: '555-0100' }).ok).toBe(false)
+    expect(checkClient({ firstName: 'Jane', lastName: 'TEST', phone: '214555010x' }).ok).toBe(false)
+    expect(checkClient({ firstName: 'Jane', lastName: 'TEST', phone: '2145550100', purpose: 'investment_dscr' }).ok).toBe(false)
+    expect(checkClient({ firstName: 'Jane 2145550100', lastName: 'TEST', phone: '2145550100' }).ok).toBe(false)
+  })
+  it('a new file for someone already here needs only their id', () => {
+    expect(checkClient({ existingContactId: LOAN, purpose: 'refinance_rate_term' })).toEqual({
+      ok: true,
+      value: { existingContactId: LOAN, firstName: '', lastName: '', email: null, phone: null, phone10: null, purpose: 'refinance_rate_term', referralSource: null },
+    })
+    expect(checkClient({ existingContactId: 'abc' }).ok).toBe(false)
+  })
+})
+
 describe('renamedFile', () => {
   it('keeps the file type', () => {
     expect(renamedFile('scan001.pdf', 'Pay stub Nov 2026')).toEqual({ ok: true, value: 'Pay stub Nov 2026.pdf' })
@@ -180,6 +210,7 @@ describe('GET help', () => {
     expect(checkNote(EXAMPLE_ARGS.add_note).ok).toBe(true)
     expect(checkStage(EXAMPLE_ARGS.move_stage).ok).toBe(true)
     expect(checkLoanChanges(EXAMPLE_ARGS.update_loan_details).ok).toBe(true)
+    expect(checkClient(EXAMPLE_ARGS.create_client).ok).toBe(true)
   })
   it("tells an MCP client's stream request apart from a plain GET", () => {
     expect(wantsEventStream('text/event-stream')).toBe(true)

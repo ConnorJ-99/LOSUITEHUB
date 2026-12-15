@@ -3,10 +3,10 @@
 // so `npm run function:paste -- grok-tools` can inline it. Tested in
 // rules.test.ts.
 
-export type Permission = 'read' | 'tasks' | 'notes' | 'stage' | 'loanDetails' | 'documents'
+export type Permission = 'read' | 'tasks' | 'notes' | 'stage' | 'loanDetails' | 'documents' | 'clients'
 export type Access = Record<Permission, boolean>
 
-export const PERMISSIONS: readonly Permission[] = ['read', 'tasks', 'notes', 'stage', 'loanDetails', 'documents']
+export const PERMISSIONS: readonly Permission[] = ['read', 'tasks', 'notes', 'stage', 'loanDetails', 'documents', 'clients']
 
 // ---------------------------------------------------------------------------
 // The key
@@ -50,6 +50,10 @@ export const LOAN_FIELDS = {
   next_action: 'text',
 } as const
 export type LoanField = keyof typeof LOAN_FIELDS
+
+/** Loan purposes a new file can start with (the same list as New Lead). */
+export const CLIENT_PURPOSES = ['purchase', 'refinance_rate_term', 'refinance_cash_out', 'heloc', 'heloan'] as const
+export type ClientPurpose = (typeof CLIENT_PURPOSES)[number]
 
 export const TOOLS: readonly ToolDef[] = [
   {
@@ -145,6 +149,26 @@ export const TOOLS: readonly ToolDef[] = [
     description: 'Files a document under another condition on the same loan. The condition must already have a document slot (as listed by get_file).',
     inputSchema: { type: 'object', properties: { documentId: id('document'), conditionId: id('condition') }, required: ['documentId', 'conditionId'], additionalProperties: false },
   },
+  {
+    name: 'create_client',
+    permission: 'clients',
+    title: 'Add a new client',
+    description:
+      "Adds a new lead file in the Lead stage, assigned to this login, the way New Lead does in MPS-HQ: first and last name plus an email or phone. Nothing is sent to the borrower. One person, one record: if someone in MPS-HQ already has that email or phone, nothing is added and you get their contactId and files. To start a new loan for that same person (a repeat or refi client with no open file), call again with only existingContactId (and purpose). Never put a Social Security number in any field.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        firstName: { type: 'string', maxLength: 60 },
+        lastName: { type: 'string', maxLength: 60 },
+        email: { type: 'string', maxLength: 254 },
+        phone: { type: 'string', description: 'US phone, 10 digits.' },
+        purpose: { type: 'string', enum: [...CLIENT_PURPOSES], description: 'Defaults to purchase.' },
+        referralSource: { type: 'string', maxLength: 120, description: "Who sent them, e.g. a realtor's name." },
+        existingContactId: { type: 'string', description: 'Only to add a new file for a person already in MPS-HQ (the contactId create_client gave back).' },
+      },
+      additionalProperties: false,
+    },
+  },
 ]
 
 export const toolsFor = (access: Access) => TOOLS.filter((t) => access[t.permission])
@@ -158,6 +182,7 @@ export const PERMISSION_LABEL: Record<Permission, string> = {
   stage: "Move a file's stage",
   loanDetails: 'Edit loan details',
   documents: 'Organize documents',
+  clients: 'Add new clients',
 }
 
 // ---------------------------------------------------------------------------
@@ -249,6 +274,61 @@ export function checkLoanChanges(args: Record<string, unknown>): Checked<{ loanI
   return { ok: true, value: { loanId: args.loanId, changes } }
 }
 
+export interface NewClient {
+  /** Set when adding a new file for someone already in MPS-HQ; then the name, email and phone are theirs already. */
+  existingContactId: string | null
+  firstName: string
+  lastName: string
+  /** Lower case, or null. */
+  email: string | null
+  /** Shown as (214) 555-0100, or null. */
+  phone: string | null
+  /** The 10 digits, for the one-person-one-record check, or null. */
+  phone10: string | null
+  purpose: ClientPurpose
+  referralSource: string | null
+}
+
+/** A new client from Grok: what New Lead asks for (first and last name, and an email or phone), checked. */
+export function checkClient(args: Record<string, unknown>): Checked<NewClient> {
+  const purpose = args.purpose == null || args.purpose === '' ? 'purchase' : CLIENT_PURPOSES.find((p) => p === args.purpose)
+  if (!purpose) return bad(`purpose is one of: ${CLIENT_PURPOSES.join(', ')}.`)
+  let referralSource: string | null = null
+  if (args.referralSource != null && args.referralSource !== '') {
+    referralSource = cleanText(args.referralSource, 120)
+    if (!referralSource) return bad('referralSource is up to 120 characters.')
+    if (hasSsn(referralSource)) return bad(SSN_REFUSED)
+  }
+  const none = { firstName: '', lastName: '', email: null, phone: null, phone10: null, purpose, referralSource }
+  if (args.existingContactId != null && args.existingContactId !== '') {
+    if (!isId(args.existingContactId)) return bad('Give the existingContactId create_client gave back.')
+    return { ok: true, value: { ...none, existingContactId: args.existingContactId } }
+  }
+  const firstName = cleanText(args.firstName, 60)
+  const lastName = cleanText(args.lastName, 60)
+  if (!firstName || !lastName) return bad('Give a first and last name (up to 60 characters each).')
+  if (hasSsn(`${firstName} ${lastName}`)) return bad(SSN_REFUSED)
+  if (/[\r\n\t]|\d{3}/.test(firstName + lastName)) return bad('A name is words on one line, without numbers.')
+  let email: string | null = null
+  if (args.email != null && args.email !== '') {
+    const e = (cleanText(args.email, 254) ?? '').toLowerCase()
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) return bad('That email does not look right.')
+    email = e
+  }
+  let phone: string | null = null
+  let phone10: string | null = null
+  if (args.phone != null && args.phone !== '') {
+    const raw = typeof args.phone === 'string' || typeof args.phone === 'number' ? String(args.phone) : ''
+    const digits = raw.replace(/\D/g, '')
+    const ten = digits.length === 11 && digits.startsWith('1') ? digits.slice(1) : digits
+    if (ten.length !== 10 || /[a-z]/i.test(raw)) return bad('Give a US phone number with 10 digits.')
+    phone10 = ten
+    phone = `(${ten.slice(0, 3)}) ${ten.slice(3, 6)}-${ten.slice(6)}`
+  }
+  if (!email && !phone) return bad('Give an email or a phone number, as New Lead asks.')
+  return { ok: true, value: { ...none, existingContactId: null, firstName, lastName, email, phone, phone10 } }
+}
+
 /** The new name keeps the old file's type (.pdf etc.). */
 export function renamedFile(oldName: string, wanted: unknown): Checked<string> {
   const name = cleanText(wanted, 150)
@@ -290,7 +370,7 @@ export const rpcResult = (id: RpcRequest['id'], result: unknown) => ({ jsonrpc: 
 export const rpcError = (id: RpcRequest['id'], code: number, message: string) => ({ jsonrpc: '2.0' as const, id: id ?? null, error: { code, message } })
 
 export const INSTRUCTIONS =
-  "MPS-HQ is MPS Mortgage's loan-file system. You act for the loan officer who connected you and see only their files. Only the tools their switches allow are listed. You can't delete anything, send anything to a borrower, or store a Social Security number. Use list_files to find a file's loanId first."
+  "MPS-HQ is MPS Mortgage's loan-file system. You act for the loan officer who connected you and see only their files. Only the tools their switches allow are listed. You can't delete anything, send anything to a borrower, or store a Social Security number. Use list_files to find a file's loanId first, and before adding a client."
 
 export function initializeResult(requested: unknown) {
   const protocolVersion = PROTOCOL_VERSIONS.find((v) => v === requested) ?? PROTOCOL_VERSIONS[0]
@@ -336,6 +416,7 @@ export const EXAMPLE_ARGS: Record<string, Record<string, unknown>> = {
   update_loan_details: { loanId: EXAMPLE_LOAN, changes: { loan_amount: 350000, note_rate: 6.875 } },
   rename_document: { documentId: EXAMPLE_LOAN, name: 'Pay stub Nov 2026' },
   move_document: { documentId: EXAMPLE_LOAN, conditionId: EXAMPLE_LOAN },
+  create_client: { firstName: 'Jane', lastName: 'Smith', email: 'jane@example.com', phone: '214-555-0100', purpose: 'purchase', referralSource: 'Realtor Pat Lee' },
 }
 
 /** What a GET with a valid key returns: every action, whether this key may use it, and the exact JSON to POST. */
