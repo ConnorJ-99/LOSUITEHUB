@@ -30,6 +30,7 @@ import { LEAD_TYPES } from '@/lib/pipeline/leadType'
 import { STAGES, type PipelineStage } from '@/lib/pipeline/stages'
 import { parseCustomReady, TIMELINE_OPTIONS } from '@/lib/pipeline/timeline'
 import { amountOf, nextStep, shortDay, stageAge, statusOf, typeLine, type Tone } from '@/lib/pipeline/views'
+import { CardCounts } from './FilePreview'
 
 /** A file with what the pipeline shows around it. */
 export interface PipelineFile extends BoardFile {
@@ -102,9 +103,12 @@ export function FileCard({ file, now, full = false, showLo = false, dragging = f
           <>
             <p className="text-[12px] text-[#5F6368]">Next action</p>
             <p className="truncate text-[14px] font-semibold" title={next}>{next}</p>
-            <p className={cn('mt-1 text-[12px]', age.over ? 'font-semibold text-[#C2362F]' : 'text-[#80868B]')}>
-              {age.days} {age.days === 1 ? 'day' : 'days'} in stage{age.over && ` · over ${age.limit}-day limit`}
-            </p>
+            <div className="mt-1 flex items-center justify-between gap-2 text-[12px]">
+              <p className={cn(age.over ? 'font-semibold text-[#C2362F]' : 'text-[#80868B]')}>
+                {age.days} {age.days === 1 ? 'day' : 'days'} in stage{age.over && ` · over ${age.limit}-day limit`}
+              </p>
+              <CardCounts file={file} />
+            </div>
           </>
         ) : (
           <div className="flex items-center justify-between gap-2 text-[12.5px] text-[#3C4043]">
@@ -112,6 +116,8 @@ export function FileCard({ file, now, full = false, showLo = false, dragging = f
               <ArrowRightIcon className="size-3 shrink-0" />
               <span className="truncate">{next}</span>
             </span>
+            <span className="flex-1" />
+            <CardCounts file={file} />
             <span className={cn('shrink-0 tabular-nums', age.over ? 'font-semibold text-[#C2362F]' : 'text-[#80868B]')} title={age.limit ? `${age.days} days in stage; the deadline is ${age.limit}` : `${age.days} days in stage`}>
               {age.days}d
             </span>

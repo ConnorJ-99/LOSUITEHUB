@@ -17,11 +17,15 @@ import { EmptyState } from '@/components/shared'
 import { ApplicationLinkButton } from '@/components/applications/ApplicationLinkButton'
 import { useNewLead } from '@/components/leads/new-lead-context'
 import { Amount, CardMenu, FileCard, Tag, type PipelineFile } from '@/components/pipeline/FileCard'
+import { HoverPreview, PreviewProvider } from '@/components/pipeline/FilePreview'
 import { useStageChanger } from '@/components/pipeline/useStageChanger'
 import { PipelineTasks } from '@/components/queue/PipelineTasks'
 import { useBoardFiles } from '@/lib/api/board'
+import { usePipelineNotes } from '@/lib/api/pipelineNotes'
 import { useProcessingFiles, useProcessorNames } from '@/lib/api/fileRole'
 import { useOpenTasks, useToggleTask } from '@/lib/api/tasks'
+import { useAuth } from '@/lib/auth/context'
+import { hasMineDue, hasOverdue } from '@/lib/pipeline/hover'
 import { todayIso } from '@/lib/dates'
 import { formatCompactCurrency } from '@/lib/format'
 import { matchesLoanNumber } from '@/lib/loans/numbers'
@@ -53,7 +57,7 @@ import {
   type ViewColumn,
 } from '@/lib/pipeline/views'
 
-type Extra = 'priority' | 'late' | 'closing_month' | 'expiring' | 'processing'
+type Extra = 'priority' | 'late' | 'closing_month' | 'expiring' | 'processing' | 'my_due' | 'overdue'
 const EXTRAS: { id: Extra; label: string }[] = [
   { id: 'priority', label: 'Priority files' },
   { id: 'late', label: 'Past the stage deadline' },
@@ -100,6 +104,7 @@ export function PipelineHomePage() {
   const processors = useProcessorNames()
   const processing = useProcessingFiles()
   const tasks = useOpenTasks()
+  const { state } = useAuth()
   const { openNewLead } = useNewLead()
   const { requestChange, dialog } = useStageChanger()
   const [params, setParams] = useSearchParams()
@@ -130,6 +135,9 @@ export function PipelineHomePage() {
   )
   const active = useMemo(() => files.filter(isActive), [files])
   const processingIds = useMemo(() => new Set((processing.data ?? []).map((p) => p.loanId)), [processing.data])
+  // Notes for the files on the board (not closed over 30 days, nurture or lost).
+  const notes = usePipelineNotes(useMemo(() => files.filter((f) => columnOf(f, now) !== null).map((f) => f.id), [files, now]))
+  const userId = state.status === 'signedIn' ? state.user.id : ''
 
   if (board.loading) return <p className="py-12 text-center text-sm text-muted-foreground">Loading the pipeline…</p>
   if (board.error) return <EmptyState title="The pipeline could not load" description={board.error.message} />
@@ -142,7 +150,9 @@ export function PipelineHomePage() {
     (!extras.has('late') || stageAge(f, now).over) &&
     (!extras.has('closing_month') || matchesQuick(f, 'closing_month', now, today)) &&
     (!extras.has('expiring') || matchesQuick(f, 'expiring', now, today)) &&
-    (!extras.has('processing') || processingIds.has(f.id))
+    (!extras.has('processing') || processingIds.has(f.id)) &&
+    (!extras.has('my_due') || hasMineDue(tasks.data?.get(f.id), userId, today)) &&
+    (!extras.has('overdue') || hasOverdue(tasks.data?.get(f.id), today))
   const filtered = files.filter((f) => passes(f) && columnOf(f, now) !== null)
   const shown = filtered.filter((f) => matchesChip(f, chip))
   const shownActive = shown.filter(isActive)
@@ -248,6 +258,8 @@ export function PipelineHomePage() {
             </button>
           )
         })}
+        <TaskChip label="My tasks due" title="Files with a task assigned to you, due today or earlier" n={filtered.filter((f) => isActive(f) && hasMineDue(tasks.data?.get(f.id), userId, today)).length} on={extras.has('my_due')} onClick={() => toggleExtra('my_due')} />
+        <TaskChip label="Overdue" title="Files with a task past its due date" n={filtered.filter((f) => isActive(f) && hasOverdue(tasks.data?.get(f.id), today)).length} on={extras.has('overdue')} onClick={() => toggleExtra('overdue')} red />
         <span className="flex-1" />
         <label className="flex h-9 w-full items-center gap-2 rounded-lg border border-[#E6E4DF] bg-white px-3 focus-within:border-[#1F5FBF] sm:w-64">
           <SearchIcon className="size-4 shrink-0 text-[#5F6368]" />
@@ -283,8 +295,10 @@ export function PipelineHomePage() {
 
       {view === 'board' ? (
         <>
-          <p className="-my-1.5 text-[13px] text-[#5F6368]">{current.hint}</p>
-          <Columns key={tab} columns={current.columns} files={shown} now={now} full={tab !== 'origination'} showLo={los.length > 1} showAll={!!search.trim()} onDrop={drop} onMove={move} />
+          <p className="-my-1.5 text-[13px] text-[#5F6368]">{current.hint} Rest the mouse on a file to see its open tasks and latest notes.</p>
+          <PreviewProvider value={state.status === 'signedIn' && state.user.organizationId ? { tasks: tasks.data, notes: notes.data, today, now, organizationId: state.user.organizationId } : null}>
+            <Columns key={tab} columns={current.columns} files={shown} now={now} full={tab !== 'origination'} showLo={los.length > 1} showAll={!!search.trim()} onDrop={drop} onMove={move} />
+          </PreviewProvider>
           <p className="text-[12px] text-[#80868B]">Days in stage turn red only when a stage deadline is passed ({limitsLine()}).</p>
         </>
       ) : (
@@ -292,6 +306,15 @@ export function PipelineHomePage() {
       )}
       {dialog}
     </div>
+  )
+}
+
+function TaskChip({ label, title, n, on, onClick, red = false }: { label: string; title: string; n: number; on: boolean; onClick: () => void; red?: boolean }) {
+  if (!n && !on) return null
+  return (
+    <button type="button" aria-pressed={on} onClick={onClick} title={title} className={cn('rounded-full border px-3 py-1.5 text-[13px]', on ? 'border-[#1F2328] bg-[#1F2328] font-semibold text-white' : cn('border-[#E6E4DF] bg-white hover:border-[#C9C6BE]', red && 'text-[#C2362F]'))}>
+      {label} {n}
+    </button>
   )
 }
 
@@ -451,7 +474,9 @@ function DraggableCard(props: { file: PipelineFile; now: Date; full: boolean; sh
   const { listeners, setNodeRef, isDragging } = useDraggable({ id: props.file.id })
   return (
     <div ref={setNodeRef} {...listeners} className="touch-manipulation">
-      <FileCard {...props} dragging={isDragging} />
+      <HoverPreview file={props.file} disabled={isDragging}>
+        <FileCard {...props} dragging={isDragging} />
+      </HoverPreview>
     </div>
   )
 }
