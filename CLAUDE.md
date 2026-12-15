@@ -15,7 +15,7 @@ The owner (Connor) is a licensed loan officer, not a software engineer. Explain 
 
 This section wins over anything older below. Off means hidden, never deleted: the code and every row of data stay, and each switch is in `src/lib/features.ts` with its date and what it covers. Update this section whenever a switch changes.
 
-**Sidebar:** New Lead · Pipeline (home) · Estimates · Closed loans · Reports · Product Search · Agent Studio (Soon) · Media (Soon) · Settings (Lenders opens from Settings).
+**Sidebar:** New Lead · Pipeline (home) · Estimates · Closed loans · Reports · Product Search · Agent Studio (Soon) · Settings (Lenders opens from Settings).
 
 **File tabs:** Overview · Loan info & dates · 1003 · AI Assistant (Income, and Contract on purchases) · Conditions (with Files under it) · Letters (purchases) · Notes · MyHome. Closed files swap Conditions for Files, drop Letters and add Loans. Nurture files show Nurture, MyHome, 1003, Conditions, Notes and Properties.
 
@@ -172,6 +172,7 @@ The tabs are listed under "What's on and what's off". The rules that don't chang
 - Forms: responsive grid of up to 6 columns, compact inputs, required fields marked `*`, calculated fields read-only and greyed out.
 - Boolean flags are toggle chips, not checkboxes.
 - Long forms get a sticky bottom summary bar with the key figures and one primary action.
+- **Fintech look (Connor, 2026-12-15: "update the ui to this fintech modern", from a mockup; replaces the colours below where they differ):** pale grey-blue page #F1F4FA; the sidebar is a white rounded card floating on it, with a date and "Welcome back" card on top, a black pill New Lead and a bright blue pill (#4F6EF7, `primary`) for the page you're on; rounder cards (`--radius` 0.875rem) with a soft two-layer `shadow-card`; big bold numbers on figure cards (the first has a pale blue gradient); tabs are a white pill bar with the chosen tab near-black (`seg`, `seg-item`, `seg-on` in `index.css`; `navy` is now near-black #141A2A for these); the loan file header and its blue side-tab pill match. Media is off the sidebar (Connor: "we can remove the media aspect"; `/media` still opens if typed).
 - **Workspace theme (Connor, 2026-10-28; replaces the editorial theme):** navy sidebar and home-page header band (`navy` #0C1D36), one accent blue #1670BE (`primary`) for actions, links and the current state, a cool light-grey page #F4F7FB, white cards with thin borders and a soft shadow. Inter throughout: bold, slightly tight titles (no uppercase); numbers use tabular figures. Small uppercase labels with a short line before them (`eyebrow` utility, e.g. "— PIPELINE"); section titles may put one word in the accent blue (`SectionTitle`). Home pages use `HeroBand` (greeting) and `QuickAction` shortcut cards. Priority colors: `urgent` #D4483B, `week` #1670BE, `nurture` #2E8B6A, `money` #B9862C; list cards keep a left border in their priority color (`src/lib/pipeline/priority.ts`). MPS branding only, never another company's.
 - Build shared components first (Input, Select, CurrencyInput, PercentInput, ToggleChip, Card, SummaryBar, DataTable, Tabs, EmptyState) and use them everywhere.
 - Mobile: pipeline, borrower overview and notes must work well on a phone.

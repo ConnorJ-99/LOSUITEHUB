@@ -142,7 +142,7 @@ export function FileNav({ items, active, onSelect, collapsed, onToggleCollapsed 
                 onClick={() => onSelect(it.id)}
                 className={cn(
                   'flex w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-[13px] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-40',
-                  active === it.id ? 'bg-card font-semibold text-primary shadow-card ring-1 ring-border' : 'text-muted-foreground hover:bg-card/70 hover:text-foreground',
+                  active === it.id ? 'bg-primary font-semibold text-white shadow-[0_6px_14px_-6px_rgb(79_110_247/0.6)]' : 'text-muted-foreground hover:bg-card hover:text-foreground',
                   collapsed && 'justify-center px-0',
                 )}
               >

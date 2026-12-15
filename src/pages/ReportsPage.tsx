@@ -19,19 +19,21 @@ export function ReportsPage() {
   const tab = tabs.find((t) => t.id === params.get('tab'))?.id ?? tabs[0].id
   return (
     <>
-      <nav aria-label="Reports" className="mb-3 flex items-end gap-1 border-b">
-        <h1 className="page-title mr-4 pb-2">Reports</h1>
-        {tabs.map((t) => (
-          <Link
-            key={t.id}
-            to={`/reports?tab=${t.id}`}
-            replace
-            aria-current={tab === t.id ? 'page' : undefined}
-            className={cn('-mb-px border-b-2 px-3 py-2 text-[13.5px] font-medium transition-colors', tab === t.id ? 'border-primary font-semibold text-primary' : 'border-transparent text-muted-foreground hover:border-border hover:text-foreground')}
-          >
-            {t.label}
-          </Link>
-        ))}
+      <nav aria-label="Reports" className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+        <h1 className="page-title">Reports</h1>
+        <div className="seg">
+          {tabs.map((t) => (
+            <Link
+              key={t.id}
+              to={`/reports?tab=${t.id}`}
+              replace
+              aria-current={tab === t.id ? 'page' : undefined}
+              className={cn('seg-item', tab === t.id && 'seg-on')}
+            >
+              {t.label}
+            </Link>
+          ))}
+        </div>
       </nav>
       {tab === 'pipeline' ? <PipelineReportPage /> : tab === 'production' ? <BusinessMetricsPage /> : tab === 'audit' ? <AuditReportPage /> : <ClosedRegisterPage />}
     </>

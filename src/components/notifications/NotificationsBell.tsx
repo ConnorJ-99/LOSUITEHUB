@@ -53,7 +53,7 @@ export function NotificationsBell({ tone }: { tone: 'sidebar' | 'bar' }) {
         size="icon"
         onClick={() => setOpen(true)}
         aria-label={count ? `Notifications, ${count} unread` : 'Notifications'}
-        className={cn('relative shrink-0', tone === 'sidebar' && 'text-sidebar-foreground hover:bg-white/8 hover:text-white')}
+        className={cn('relative shrink-0', tone === 'sidebar' && 'text-muted-foreground hover:bg-muted hover:text-foreground')}
       >
         <BellIcon />
         {count > 0 && (

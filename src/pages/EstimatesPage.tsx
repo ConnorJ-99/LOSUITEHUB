@@ -40,10 +40,10 @@ export function EstimatesPage() {
   return (
     <div className={cn('file-page flex flex-col gap-2', mode !== 'quick' && 'xl:-my-4 xl:h-svh xl:min-h-[600px] xl:py-3')}>
       <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2">
-        <h1 className="text-xl font-bold tracking-tight">Estimates</h1>
-        <div className="inline-flex rounded-lg bg-muted p-0.5" role="tablist" aria-label="Kind of estimate">
+        <h1 className="page-title">Estimates</h1>
+        <div className="seg" role="tablist" aria-label="Kind of estimate">
           {MODES.map((m) => (
-            <button key={m} type="button" role="tab" aria-selected={m === mode} onClick={() => m !== mode && open(m)} className={cn('rounded-md px-3 py-1 text-sm', m === mode ? 'bg-card font-semibold text-primary shadow-sm' : 'text-muted-foreground hover:text-foreground')}>
+            <button key={m} type="button" role="tab" aria-selected={m === mode} onClick={() => m !== mode && open(m)} className={cn('seg-item', m === mode && 'seg-on')}>
               {MODE_LABEL[m]}
             </button>
           ))}

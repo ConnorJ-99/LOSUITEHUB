@@ -5,7 +5,6 @@ import {
   ExternalLinkIcon,
   FileTextIcon,
   HandshakeIcon,
-  ImageIcon,
   KanbanIcon,
   LandmarkIcon,
   InboxIcon,
@@ -50,9 +49,8 @@ export const navSections: NavSection[] = [
       { to: '/closed-loans', label: 'Closed loans', icon: LandmarkIcon },
       { to: '/reports', label: 'Reports', icon: ChartColumnIcon },
       { to: '/product-search', label: 'Product Search', icon: SearchIcon },
-      // Agent Studio and Media (Connor, 2026-12-15): shown as "Soon" until agentStudio is on.
+      // Agent Studio (Connor, 2026-12-15): shown as "Soon" until agentStudio is on. Media is off the sidebar (Connor, 2026-12-15: "we can remove the media aspect"); /media still opens if typed.
       { to: '/agent-studio', label: 'Agent Studio', icon: BotIcon, soon: !FEATURES.agentStudio },
-      { to: '/media', label: 'Media', icon: ImageIcon, soon: !FEATURES.agentStudio },
       ...(FEATURES.quickLinks ? [{ to: '/quick-links', label: 'Quick Links', icon: ExternalLinkIcon }] : []),
     ],
   },

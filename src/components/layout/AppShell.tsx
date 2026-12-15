@@ -71,8 +71,8 @@ export function AppShell({ user, preview }: { user: CurrentUser; preview: boolea
         {/* Desktop sidebar */}
         <div
           className={cn(
-            'sticky top-0 hidden h-svh shrink-0 transition-[width] duration-200 md:block',
-            collapsed ? 'w-16' : 'w-[220px]',
+            'sticky top-0 hidden h-svh shrink-0 py-3 pl-3 transition-[width] duration-200 md:block',
+            collapsed ? 'w-[76px]' : 'w-[236px]',
           )}
         >
           <Sidebar user={user} collapsed={collapsed} onToggleCollapsed={toggleCollapsed} />

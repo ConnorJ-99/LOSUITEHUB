@@ -228,7 +228,7 @@ export function CompactHeader({ borrowerName, backTo, backLabel, chips, subline,
 
   return (
     <>
-      <header ref={ref} className="-mx-4 shrink-0 border-b bg-card px-4 pt-1 pb-0.5">
+      <header ref={ref} className="mt-3 shrink-0 rounded-2xl bg-card px-4 pt-1 pb-0.5 shadow-card ring-1 ring-border">
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
           <Link to={backTo} title={`Back to ${backLabel}`} aria-label={`Back to ${backLabel}`} className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground">
             <ArrowLeftIcon className="size-4" />

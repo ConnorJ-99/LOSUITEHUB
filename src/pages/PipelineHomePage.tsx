@@ -264,15 +264,15 @@ export function PipelineHomePage() {
       {view === 'board' && (
         <>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <Figure label="Active files" value={String(totals.count)} />
+            <Figure label="Active files" value={String(totals.count)} lead />
             <Figure label="Pipeline volume" value={formatCompactCurrency(totals.volume)} />
             <Figure label="Closing this month" value={String(totals.closingThisMonth)} on={extras.has('closing_month')} onClick={() => toggleExtra('closing_month')} />
             <Figure label="Priority files" value={String(active.filter((f) => f.priority).length)} on={extras.has('priority')} onClick={() => toggleExtra('priority')} />
           </div>
           <AttentionCard items={attention} userId={userId} />
-          <div role="tablist" aria-label="Pipeline" className="-mb-1 flex gap-1 overflow-x-auto border-b [scrollbar-width:none] border-border">
+          <div role="tablist" aria-label="Pipeline" className="seg">
             {TABS.map((t) => (
-              <button key={t.id} type="button" role="tab" aria-selected={t.id === tab} onClick={() => setTab(t.id)} className={cn('-mb-px shrink-0 border-b-2 px-3.5 pt-1 pb-2 text-[13.5px] font-medium transition-colors', t.id === tab ? 'border-primary font-semibold text-primary' : 'border-transparent text-muted-foreground hover:text-foreground')}>
+              <button key={t.id} type="button" role="tab" aria-selected={t.id === tab} onClick={() => setTab(t.id)} className={cn('seg-item px-4 py-1.5', t.id === tab && 'seg-on [&_span]:text-white/70')}>
                 {t.label} <span className="font-normal text-muted-foreground/80">{shownActive.filter((f) => t.columns.some((c) => c.id === columnOf(f, now))).length}</span>
               </button>
             ))}
@@ -366,14 +366,14 @@ function TaskChip({ label, title, n, on, onClick, red = false }: { label: string
   )
 }
 
-function Figure({ label, value, on, onClick }: { label: string; value: string; on?: boolean; onClick?: () => void }) {
+function Figure({ label, value, on, onClick, lead }: { label: string; value: string; on?: boolean; onClick?: () => void; lead?: boolean }) {
   const inside = (
     <>
-      <span className="block text-[12px] font-medium text-muted-foreground">{label}</span>
-      <span className="mt-0.5 block text-[24px] leading-tight font-bold tracking-[-0.02em] tabular-nums">{value}</span>
+      <span className="block text-[12.5px] font-medium text-muted-foreground">{label}</span>
+      <span className="mt-1 block text-[28px] leading-none font-bold tracking-[-0.03em] tabular-nums">{value}</span>
     </>
   )
-  const style = cn('rounded-xl border bg-white px-4 py-2.5 text-left shadow-card transition-colors', on ? 'border-primary ring-1 ring-primary' : 'border-border')
+  const style = cn('rounded-2xl border px-4 py-3 text-left shadow-card transition-colors', lead ? 'bg-gradient-to-br from-[#E4EAFF] via-[#F3F6FF] to-white' : 'bg-white', on ? 'border-primary ring-1 ring-primary' : 'border-border')
   if (!onClick) return <div className={style}>{inside}</div>
   return (
     <button type="button" aria-pressed={on} onClick={onClick} title={on ? 'Show every file' : 'Show only these'} className={cn(style, 'hover:border-primary/40')}>
