@@ -21,6 +21,7 @@ import { useOrganization, useProfile, useUpdateMyProfile, useUpdateOrganization,
 import { ariveTemplateProblem } from '@/lib/arive'
 import { ariveLoginProblem } from '@/lib/quicklinks/links'
 import { CompensationCard } from '@/components/settings/CompensationCard'
+import { GrokToolsCard } from '@/components/settings/GrokToolsCard'
 import { MyHomeSettings } from '@/components/settings/MyHomeSettingsCard'
 import { LeadFollowupsCard } from '@/components/settings/LeadFollowupsCard'
 import { NurtureFollowupsCard } from '@/components/settings/NurtureFollowupsCard'
@@ -201,13 +202,14 @@ export function SettingsPage() {
 
   const canEditCompany = me?.role === 'owner' || me?.role === 'admin'
 
-  // Loan officers and processors see only My profile (Connor, 2026-11-16); the company's are for owners and admins.
+  // Loan officers and processors see only My profile and Grok, their own (Connor, 2026-11-16 and 2026-12-15); the company's are for owners and admins.
   if (!canEditCompany) {
     return (
       <>
         <PageHeader title="Settings" description="Your own profile. Company settings are managed by an admin." />
         <div className="space-y-4">
           {profile.data && me?.organizationId && <MyProfileCard key={JSON.stringify(profile.data)} profile={profile.data} organizationId={me.organizationId} />}
+          {me?.organizationId && <GrokToolsCard organizationId={me.organizationId} />}
         </div>
       </>
     )
@@ -229,6 +231,7 @@ export function SettingsPage() {
       <div className="space-y-4">
         {profile.data && me?.organizationId && <MyProfileCard key={JSON.stringify(profile.data)} profile={profile.data} organizationId={me.organizationId} />}
         {org.data && me && <CompanyCard key={JSON.stringify(org.data)} org={org.data} canEdit={canEditCompany} userId={me.id} />}
+        {me?.organizationId && <GrokToolsCard organizationId={me.organizationId} />}
         {/* LOS cleanup (2026-12-10): CRM and GHL cards are hidden with their switches in src/lib/features.ts. */}
         {FEATURES.inbox && <MessageTemplatesCard />}
         <DocumentRulesCard canEdit={canEditCompany} />
