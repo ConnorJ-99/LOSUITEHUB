@@ -202,7 +202,7 @@ export const matchesChip = (f: Pick<CardFile, 'purpose' | 'onHoldAt'>, chip: Chi
 export type SortId = 'days' | 'latest' | 'name' | 'amount' | 'stage' | 'closing'
 export const SORTS: readonly { id: SortId; label: string }[] = [
   { id: 'days', label: 'Days in stage' },
-  { id: 'latest', label: 'Latest' },
+  { id: 'latest', label: 'Newest in pipeline' },
   { id: 'stage', label: 'Stage' },
   { id: 'amount', label: 'Amount' },
   { id: 'closing', label: 'Closing date' },
@@ -214,7 +214,7 @@ export function sortFiles<F extends ViewFile>(files: F[], by: SortId, now: Date)
   const place = (f: F) => COLUMNS.findIndex((c) => c.id === columnOf(f, now))
   const oldest = (a: F, b: F) => a.stageChangedAt.localeCompare(b.stageChangedAt)
   return [...files].sort((a, b) => {
-    // The newest files first, by when they came in.
+    // The newest files first, by when they were added to the pipeline (not the CRM).
     if (by === 'latest') return b.createdAt.localeCompare(a.createdAt)
     if (by === 'name') return a.name.localeCompare(b.name)
     if (by === 'amount') return (amountOf(b).value ?? -1) - (amountOf(a).value ?? -1) || oldest(a, b)

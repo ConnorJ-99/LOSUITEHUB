@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { DndContext, DragOverlay, KeyboardSensor, MouseSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
-import { AlertTriangleIcon, ChevronDownIcon, PlusIcon, SearchIcon } from 'lucide-react'
+import { useIsFetching, useQueryClient } from '@tanstack/react-query'
+import { AlertTriangleIcon, ChevronDownIcon, PlusIcon, RefreshCwIcon, SearchIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from 'cn'
 import {
@@ -31,6 +32,7 @@ import { formatCompactCurrency } from '@/lib/format'
 import { matchesLoanNumber } from '@/lib/loans/numbers'
 import { boardStats, cardType, matchesQuick, matchesSearch, sortCards } from '@/lib/pipeline/card'
 import { LEAD_TYPES, type LeadTypeId } from '@/lib/pipeline/leadType'
+import { applyOrder, BOARD_SORTS, isBoardSort, newestFirst, placeCard, prune, type BoardSortId, type PlacedOrder } from '@/lib/pipeline/order'
 import type { PipelineStage } from '@/lib/pipeline/stages'
 import {
   CHIPS,
@@ -68,6 +70,29 @@ const EXTRAS: { id: Extra; label: string }[] = [
 /** Cards shown in a column before "+ N more". */
 const PER_COLUMN = 4
 const ATTENTION_SHOWN = 3
+
+/** The cards someone placed by hand, kept on this computer for that login. */
+function useBoardOrder(userId: string): [PlacedOrder, (column: string, ids: string[]) => void, (columns: string[]) => void] {
+  const key = `mpshq.pipe.order.${userId}`
+  const [order, setOrder] = useState<PlacedOrder>(() => {
+    try {
+      return JSON.parse(localStorage.getItem(key) ?? '{}') as PlacedOrder
+    } catch {
+      return {}
+    }
+  })
+  const save = (next: PlacedOrder) => {
+    setOrder(next)
+    try {
+      localStorage.setItem(key, JSON.stringify(next))
+    } catch {
+      // Not remembered; harmless.
+    }
+  }
+  const place = (column: string, ids: string[]) => save({ ...order, [column]: ids })
+  const reset = (columns: string[]) => save(Object.fromEntries(Object.entries(order).filter(([c]) => !columns.includes(c))))
+  return [order, place, reset]
+}
 
 /** Remembered on this device for the browser tab, so coming back from a file lands on the same view. */
 function useRemembered<T extends string>(key: string, start: T, ok: (v: string) => boolean): [T, (v: T) => void] {
@@ -138,9 +163,15 @@ export function PipelineHomePage() {
   // Notes for the files on the board (not closed over 30 days, nurture or lost).
   const notes = usePipelineNotes(useMemo(() => files.filter((f) => columnOf(f, now) !== null).map((f) => f.id), [files, now]))
   const userId = state.status === 'signedIn' ? state.user.id : ''
+  const [boardSort, setBoardSort] = useRemembered<BoardSortId>('mpshq.pipe.boardSort', 'mine', isBoardSort)
+  const [placed, setPlaced, resetPlaced] = useBoardOrder(userId)
+  const qc = useQueryClient()
+  const fetching = useIsFetching() > 0
 
   if (board.loading) return <p className="py-12 text-center text-sm text-muted-foreground">Loading the pipeline…</p>
   if (board.error) return <EmptyState title="The pipeline could not load" description={board.error.message} />
+
+  const order = prune(placed, new Set(files.filter((f) => columnOf(f, now) !== null).map((f) => f.id)))
 
   const passes = (f: PipelineFile) =>
     (matchesSearch(search, [f.name, f.address]) || matchesLoanNumber(search, f.loanNumbers)) &&
@@ -161,6 +192,7 @@ export function PipelineHomePage() {
   const attention = needsAttention(active, [...(tasks.data?.values() ?? [])].flat(), today, now)
   const count = (s: PipelineStage) => files.filter((f) => f.stage === s).length
   const current = TABS.find((t) => t.id === tab)!
+  const placedHere = current.columns.some((c) => order[c.id]?.length)
 
   const move = (f: PipelineFile, stage: PipelineStage) => void requestChange({ id: f.id, stage: f.stage, borrowerName: f.name, closingDate: f.closingDate }, stage)
   const drop = (f: PipelineFile, to: ColumnId) => {
@@ -291,13 +323,28 @@ export function PipelineHomePage() {
           </DropdownMenuContent>
         </DropdownMenu>
         {view === 'list' && <PickMenu label={`Sort: ${SORTS.find((s) => s.id === sort)!.label}`} value={sort} onChange={(v) => setSort(v as SortId)} options={SORTS} plain />}
+        {view === 'board' && <PickMenu label={`Sort: ${BOARD_SORTS.find((s) => s.id === boardSort)!.label}`} value={boardSort} onChange={(v) => setBoardSort(v as BoardSortId)} options={BOARD_SORTS} plain />}
+        <button type="button" onClick={() => void qc.refetchQueries({ type: 'active' })} disabled={fetching} aria-label="Refresh" title="Load the latest files, tasks and notes" className={cn(control, controlTone(false), 'px-2.5')}>
+          <RefreshCwIcon className={cn('size-4', fetching && 'animate-spin')} />
+        </button>
       </div>
 
       {view === 'board' ? (
         <>
-          <p className="-my-1.5 text-[13px] text-[#5F6368]">{current.hint} Rest the mouse on a file to see its open tasks and latest notes.</p>
+          <p className="-my-1.5 text-[13px] text-[#5F6368]">
+            {current.hint} Rest the mouse on a file to see its open tasks and latest notes.{' '}
+            {boardSort === 'mine' ? 'Drag a card up or down its column to put it where you want.' : 'Newest files added to the pipeline are on top.'}
+            {boardSort === 'mine' && placedHere && (
+              <>
+                {' '}
+                <button type="button" onClick={() => resetPlaced(current.columns.map((c) => c.id))} className="font-medium text-[#1F5FBF] hover:underline">
+                  Reset order
+                </button>
+              </>
+            )}
+          </p>
           <PreviewProvider value={state.status === 'signedIn' && state.user.organizationId ? { tasks: tasks.data, notes: notes.data, today, now, organizationId: state.user.organizationId } : null}>
-            <Columns key={tab} columns={current.columns} files={shown} now={now} full={tab !== 'origination'} showLo={los.length > 1} showAll={!!search.trim()} onDrop={drop} onMove={move} />
+            <Columns key={tab} columns={current.columns} files={shown} now={now} full={tab !== 'origination'} showLo={los.length > 1} showAll={!!search.trim()} sortBy={boardSort} order={order} onPlace={setPlaced} onDrop={drop} onMove={move} />
           </PreviewProvider>
           <p className="text-[12px] text-[#80868B]">Days in stage turn red only when a stage deadline is passed ({limitsLine()}).</p>
         </>
@@ -421,7 +468,15 @@ interface ColumnProps {
   onMove: (f: PipelineFile, stage: PipelineStage) => void
 }
 
-function Columns({ columns, files, onDrop, ...rest }: ColumnProps & { columns: ViewColumn[]; onDrop: (f: PipelineFile, to: ColumnId) => void }) {
+interface ColumnsProps extends ColumnProps {
+  columns: ViewColumn[]
+  sortBy: BoardSortId
+  order: PlacedOrder
+  onPlace: (column: string, ids: string[]) => void
+  onDrop: (f: PipelineFile, to: ColumnId) => void
+}
+
+function Columns({ columns, files, sortBy, order, onPlace, onDrop, ...rest }: ColumnsProps) {
   const [activeId, setActiveId] = useState<string | null>(null)
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
@@ -430,16 +485,38 @@ function Columns({ columns, files, onDrop, ...rest }: ColumnProps & { columns: V
     useSensor(KeyboardSensor, { keyboardCodes: { start: ['Space'], cancel: ['Escape'], end: ['Space'] } }),
   )
   const dragged = activeId ? files.find((f) => f.id === activeId) : undefined
+  // Each column's cards as shown: My order (placed cards on top) or newest first.
+  const byColumn = new Map(
+    columns.map((c) => {
+      const here = files.filter((f) => columnOf(f, rest.now) === c.id)
+      return [c.id, sortBy === 'newest' ? newestFirst(here) : applyOrder(sortCards(here), order[c.id])] as const
+    }),
+  )
   const end = ({ active, over }: DragEndEvent) => {
     setActiveId(null)
     const f = files.find((x) => x.id === active.id)
-    if (f && over) onDrop(f, over.id as ColumnId)
+    if (!f || !over) return
+    const from = columnOf(f, rest.now)
+    const overId = String(over.id)
+    // Over another card: that card's column; over a column's empty space: that column.
+    const target = overId.startsWith('card:') ? files.find((x) => x.id === overId.slice(5)) : undefined
+    const to = (target ? columnOf(target, rest.now) : overId) as ColumnId
+    if (to !== from) return onDrop(f, to)
+    const shown = (byColumn.get(to) ?? []).map((x) => x.id)
+    if (sortBy !== 'mine') {
+      if (target && target.id !== f.id) toast.info('Switch Sort to My order to put cards where you want.')
+      return
+    }
+    // Dropped between cards or on itself: nothing changes.
+    if (!target || target.id === f.id) return
+    const at = shown.indexOf(target.id)
+    onPlace(to, placeCard(shown, order[to], f.id, at))
   }
   return (
     <DndContext sensors={sensors} onDragStart={({ active }) => setActiveId(String(active.id))} onDragCancel={() => setActiveId(null)} onDragEnd={end}>
       <div className={cn('grid items-start gap-4 md:grid-cols-2', columns.length === 4 ? 'xl:grid-cols-4' : columns.length === 3 && 'xl:grid-cols-3')}>
         {columns.map((c) => (
-          <Column key={c.id} column={c} files={sortCards(files.filter((f) => columnOf(f, rest.now) === c.id))} {...rest} />
+          <Column key={c.id} column={c} files={byColumn.get(c.id) ?? []} {...rest} />
         ))}
       </div>
       <DragOverlay>{dragged ? <FileCard file={dragged} now={rest.now} full={rest.full} showLo={rest.showLo} className="shadow-lg" /> : null}</DragOverlay>
@@ -472,8 +549,14 @@ function Column({ column, files, now, full, showLo, showAll, onMove }: ColumnPro
 
 function DraggableCard(props: { file: PipelineFile; now: Date; full: boolean; showLo: boolean; onMove: (stage: PipelineStage) => void }) {
   const { listeners, setNodeRef, isDragging } = useDraggable({ id: props.file.id })
+  // Also a drop target, so a card can be dropped above or below another.
+  const drop = useDroppable({ id: `card:${props.file.id}` })
+  const ref = (el: HTMLElement | null) => {
+    setNodeRef(el)
+    drop.setNodeRef(el)
+  }
   return (
-    <div ref={setNodeRef} {...listeners} className="touch-manipulation">
+    <div ref={ref} {...listeners} className={cn('touch-manipulation rounded-[10px]', drop.isOver && !isDragging && 'ring-2 ring-[#1F5FBF]')}>
       <HoverPreview file={props.file} disabled={isDragging}>
         <FileCard {...props} dragging={isDragging} />
       </HoverPreview>
