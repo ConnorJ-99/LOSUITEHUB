@@ -64,6 +64,10 @@ export const PARTNER_KINDS = ['realtor', 'title', 'insurance', 'builder', 'refer
 export type PartnerKind = (typeof PARTNER_KINDS)[number]
 export const PARTNER_ROLES = { buyer_agent: 'realtor', listing_agent: 'realtor', title: 'title', escrow_officer: 'title', insurance_agent: 'insurance' } as const
 export type PartnerRole = keyof typeof PARTNER_ROLES
+/** Other spellings Grok may use for a role (Connor's Grok agent, 2026-12-16). */
+export const ROLE_ALIASES: Record<string, PartnerRole> = { buyers_agent: 'buyer_agent', buyer_s_agent: 'buyer_agent', listing: 'listing_agent', escrow: 'escrow_officer', insurance: 'insurance_agent' }
+/** Grok's own names for the partner tools; each runs the tool it names here. */
+export const TOOL_ALIASES: Record<string, string> = { add_contact: 'add_partner', update_contact: 'update_partner', link_contact_to_file: 'link_partner_to_file' }
 
 /** The loan's own key dates Grok may set. closing_date is the scheduled closing; closing a file stays with a person. */
 export const LOAN_DATES = ['contract_date', 'option_end_date', 'closing_date'] as const
@@ -221,7 +225,7 @@ export const TOOLS: readonly ToolDef[] = [
     name: 'add_partner',
     permission: 'partners',
     title: 'Add a partner',
-    description: "Adds a realtor, title officer, insurance agent or other partner to the company's Partners list. Needs a name and an email or phone. If a partner with that email already exists, nothing is added and you get their partnerId.",
+    description: "Adds a realtor, title officer, insurance agent or other partner to the company's Partners list. Needs a name and an email or phone. If a partner with that email already exists, nothing is added and you get their partnerId. Also called add_contact.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -241,7 +245,7 @@ export const TOOLS: readonly ToolDef[] = [
     name: 'update_partner',
     permission: 'partners',
     title: 'Update a partner',
-    description: "Changes a partner's name, company, email, phone, license or office address. Only the fields you give change; nothing is blanked out. Files the partner is on show the new details.",
+    description: "Changes a partner's name, company, email, phone, license or office address. Only the fields you give change; nothing is blanked out. Files the partner is on show the new details. Also called update_contact.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -261,10 +265,10 @@ export const TOOLS: readonly ToolDef[] = [
     name: 'link_partner_to_file',
     permission: 'partners',
     title: 'Put a partner on a file',
-    description: `Puts a partner on a loan file's team in one role: ${Object.keys(PARTNER_ROLES).join(', ')}. Agents must be realtors, title and escrow must be title partners, the insurance agent an insurance partner. If someone else already has that role, nothing changes unless replace is true.`,
+    description: `Puts a partner on a loan file's team in one role: ${Object.keys(PARTNER_ROLES).join(', ')}. Agents must be realtors, title and escrow must be title partners, the insurance agent an insurance partner. If someone else already has that role, nothing changes unless replace is true. Also called link_contact_to_file; buyers_agent, escrow and insurance are accepted for buyer_agent, escrow_officer and insurance_agent.`,
     inputSchema: {
       type: 'object',
-      properties: { loanId: id('loan'), partnerId: { type: 'string' }, role: { type: 'string', enum: Object.keys(PARTNER_ROLES) }, replace: { type: 'boolean' } },
+      properties: { loanId: id('loan'), partnerId: { type: 'string' }, role: { type: 'string', enum: [...Object.keys(PARTNER_ROLES), ...Object.keys(ROLE_ALIASES)] }, replace: { type: 'boolean' } },
       required: ['loanId', 'partnerId', 'role'],
       additionalProperties: false,
     },
@@ -359,7 +363,10 @@ export const TOOLS: readonly ToolDef[] = [
 ]
 
 export const toolsFor = (access: Access) => TOOLS.filter((t) => access[t.permission])
-export const findTool = (name: unknown) => TOOLS.find((t) => t.name === name) ?? null
+export const findTool = (name: unknown) => {
+  const real = typeof name === 'string' && Object.hasOwn(TOOL_ALIASES, name) ? TOOL_ALIASES[name] : name
+  return TOOLS.find((t) => t.name === real) ?? null
+}
 
 /** Words for Grok when a switch is off. */
 export const PERMISSION_LABEL: Record<Permission, string> = {
@@ -609,7 +616,8 @@ export function checkPartner(args: Record<string, unknown>, mode: 'add' | 'updat
 export function checkPartnerLink(args: Record<string, unknown>): Checked<{ loanId: string; partnerId: string; role: PartnerRole; replace: boolean }> {
   if (!isId(args.loanId)) return bad('Give the loanId from list_files.')
   if (!isId(args.partnerId)) return bad('Give the partnerId from list_partners.')
-  const role = (Object.keys(PARTNER_ROLES) as PartnerRole[]).find((r) => r === args.role)
+  const asked = typeof args.role === 'string' ? args.role.trim().toLowerCase().replace(/[\s'-]+/g, '_') : ''
+  const role = (Object.keys(PARTNER_ROLES) as PartnerRole[]).find((r) => r === asked) ?? (Object.hasOwn(ROLE_ALIASES, asked) ? ROLE_ALIASES[asked] : undefined)
   if (!role) return bad(`role is one of: ${Object.keys(PARTNER_ROLES).join(', ')}.`)
   return { ok: true, value: { loanId: args.loanId, partnerId: args.partnerId, role, replace: args.replace === true } }
 }

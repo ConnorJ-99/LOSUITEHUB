@@ -18,6 +18,10 @@ export interface TeamMemberRecord {
   phone: string | null
   /** The saved partner (agents and title), linked by the database by email or phone. */
   partnerId: string | null
+  /** That partner is in the Partner Center (not only a deal contact). */
+  partnerInCenter: boolean
+  /** Share progress with agent: their Partner Center portal shows this file's stage and dates. */
+  partnerCanView: boolean
 }
 
 interface TemplateRow {
@@ -75,12 +79,13 @@ export function useLoanFile(loanId: string) {
       const [milestones, steps, team] = await Promise.all([
         db().from('loan_milestones').select('milestone, reached_on').eq('loan_id', loanId),
         db().from('loan_steps').select('step_key, status, done_on').eq('loan_id', loanId),
-        db().from('loan_team_members').select('id, role, profile_id, partner_id, name, company, email, phone').eq('loan_id', loanId),
+        // * keeps working before the Partner Center script adds partner_can_view.
+        db().from('loan_team_members').select('*, partner:partners!loan_team_members_partner_id_fkey ( * )').eq('loan_id', loanId),
       ])
       return {
         milestones: unwrap<{ milestone: Milestone; reached_on: string }[]>(milestones).map((m) => ({ milestone: m.milestone, reachedOn: m.reached_on })),
         marks: unwrap<{ step_key: string; status: 'done' | 'na'; done_on: string | null }[]>(steps).map((s) => ({ stepKey: s.step_key, status: s.status, doneOn: s.done_on })),
-        team: unwrap<{ id: string; role: TeamRole; profile_id: string | null; partner_id: string | null; name: string | null; company: string | null; email: string | null; phone: string | null }[]>(team).map((t) => ({
+        team: unwrap<{ id: string; role: TeamRole; profile_id: string | null; partner_id: string | null; name: string | null; company: string | null; email: string | null; phone: string | null; partner_can_view?: boolean; partner: { program?: string } | null }[]>(team).map((t) => ({
           id: t.id,
           role: t.role,
           profileId: t.profile_id,
@@ -89,6 +94,8 @@ export function useLoanFile(loanId: string) {
           email: t.email,
           phone: t.phone,
           partnerId: t.partner_id,
+          partnerInCenter: t.partner?.program === 'partner_center',
+          partnerCanView: t.partner_can_view === true,
         })),
       }
     },

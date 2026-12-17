@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  findTool,
   bearerKey,
   changeReason,
   checkClient,
@@ -187,6 +188,20 @@ describe('checkClient', () => {
 })
 
 describe('checkPartner and checkPartnerLink', () => {
+  it("takes Grok's own tool names and role spellings", () => {
+    expect(findTool('add_contact')?.name).toBe('add_partner')
+    expect(findTool('update_contact')?.name).toBe('update_partner')
+    expect(findTool('link_contact_to_file')?.name).toBe('link_partner_to_file')
+    expect(findTool('toString')).toBeNull()
+    const id = '00000000-0000-4000-8000-000000000001'
+    const role = (r: string) => { const c = checkPartnerLink({ loanId: id, partnerId: id, role: r }); return c.ok ? c.value.role : null }
+    expect(role('buyers_agent')).toBe('buyer_agent')
+    expect(role("Buyer's agent")).toBe('buyer_agent')
+    expect(role('insurance')).toBe('insurance_agent')
+    expect(role('escrow')).toBe('escrow_officer')
+    expect(role('title')).toBe('title')
+    expect(role('lender')).toBeNull()
+  })
   it('adds a partner with a kind, a name and an email or phone', () => {
     const r = checkPartner({ kind: 'realtor', name: ' Pat Lee ', company: 'KW', email: 'Pat@X.com', phone: '972 555 0100', licenseNumber: '0123456' }, 'add')
     expect(r).toEqual({

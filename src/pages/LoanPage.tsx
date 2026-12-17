@@ -62,6 +62,7 @@ import { AchievementStrip, LoanDatesCard } from '@/components/loanfile/LoanDates
 import { TeamMemberDialog } from '@/components/partners/TeamMemberDialog'
 import { UrlaTab } from '@/components/urla/UrlaTab'
 import { useLoanFile, useSaveTeamMember, useSetLoanOfficer, useStepTemplates, type TeamRole } from '@/lib/api/loanfile'
+import { useSharePartnerView } from '@/lib/api/partnerCenter'
 import { FileEstimatesCard } from '@/components/estimates/FileEstimatesCard'
 import { FileAssistant } from '@/components/assistant/FileAssistant'
 import { LettersTab } from '@/components/letters/LettersTab'
@@ -164,6 +165,7 @@ function LoanFileWorkspace({ loan }: { loan: LoanProfile }) {
   const members = useOrgMembers()
   const setLo = useSetLoanOfficer(loan.id)
   const saveTeam = useSaveTeamMember(loan.id, loan.organizationId)
+  const sharePartner = useSharePartnerView(loan.id)
   const { requestChange, dialog } = useStageChanger()
   const { state } = useAuth()
   const navigate = useNavigate()
@@ -261,7 +263,16 @@ function LoanFileWorkspace({ loan }: { loan: LoanProfile }) {
     // The Processor slot lists people with the Processor role, primary or secondary (Connor, 2026-11-17), plus whoever is in it now.
     const processors = members.data?.filter((m) => canProcess(m) || m.id === record?.profileId).map((m) => m.name)
     if (t.role === 'loa') return { group: t.group, role: t.label, name: shown || null, options: members.data?.filter((m) => m.secondaryRoles?.includes('loa') && m.id !== loan.assignedLo?.id).map((m) => m.name) }
-    return { group: t.group, role: t.label, name: shown || null, options: t.role === 'processor' ? processors : undefined, allowCustom: true }
+    // A Partner Center agent on this file: Share progress with agent (Connor, 2026-12-16).
+    const share =
+      FEATURES.partnerCenter && record?.partnerInCenter && (t.role === 'buyer_agent' || t.role === 'listing_agent')
+        ? {
+            on: record.partnerCanView,
+            onChange: (on: boolean) =>
+              sharePartner.mutate({ teamMemberId: record.id, on }, { onSuccess: () => toast.success(on ? `${shown}'s Partner Center now shows this file's progress` : `${shown} no longer sees this file`), onError: (e) => toast.error(e.message) }),
+          }
+        : undefined
+    return { group: t.group, role: t.label, name: shown || null, options: t.role === 'processor' ? processors : undefined, allowCustom: true, share }
   })
   const roleFor = (label: string) => TEAM.find((t) => t.label === label)!
   const assign = (label: string, picked: string | null) => {

@@ -28,3 +28,12 @@ export function createMyHomeClient(): SupabaseClient | null {
   if (!isSupabaseConfigured) return null
   return createClient(url!, anonKey!, { auth: { storageKey: 'mps-myhome-auth', persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } })
 }
+
+/**
+ * The Partner Center's own client (realtors, /partner): its sign-in is kept
+ * under its own storage key, apart from the team's and MyHome's. Null in preview mode.
+ */
+export function createPartnerClient(): SupabaseClient | null {
+  if (!isSupabaseConfigured) return null
+  return createClient(url!, anonKey!, { auth: { storageKey: 'mps-partner-auth', persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } })
+}

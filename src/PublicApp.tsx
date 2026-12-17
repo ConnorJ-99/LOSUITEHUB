@@ -1,12 +1,15 @@
 // The public side of MPS-HQ: /p/{slug} pages (Pages, 2026-11-06), /e/{token}
 // shared estimates (build plan Phase 7), /u/{token} upload links (UI pass
 // Part 3), /sign/{token} signing links, /apply, the borrower application (Stage 5), and /myhome, the
-// borrower's MyHome account (signed in on its own client). main.tsx loads this
+// borrower's MyHome account (signed in on its own client), /prequal/{name}, a realtor's
+// co-branded prequal page, and /partner, the realtor's Partner Center (2026-12-16). main.tsx loads this
 // instead of the whole app for those addresses,
 // so a visitor's phone downloads only what the page needs. No sign-in, no shell.
 import { createBrowserRouter } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
 import { MyHomePage } from '@/pages/MyHomePage'
+import { PartnerPortalPage } from '@/pages/PartnerPortalPage'
+import { PublicPrequalPage } from '@/pages/PublicPrequalPage'
 import { PublicApplyPage } from '@/pages/PublicApplyPage'
 import { PublicEstimatePage } from '@/pages/PublicEstimatePage'
 import { PublicPage } from '@/pages/PublicPage'
@@ -27,6 +30,8 @@ const router = createBrowserRouter([
   // With the public page off, only a signed-in MyHome borrower with "New applications" on gets in (the server checks).
   { path: '/apply', element: FEATURES.borrowerApplication ? <PublicApplyPage /> : FEATURES.myHome ? <PublicApplyPage members /> : <PageOff /> },
   { path: '/myhome', element: FEATURES.myHome ? <MyHomePage /> : <PageOff /> },
+  { path: '/prequal/:slug', element: FEATURES.partnerCenter ? <PublicPrequalPage /> : <PageOff /> },
+  { path: '/partner', element: FEATURES.partnerCenter ? <PartnerPortalPage /> : <PageOff /> },
 ])
 
 export default function PublicApp() {

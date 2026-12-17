@@ -24,8 +24,9 @@ window.addEventListener('vite:preloadError', () => {
   })
 })
 
-// A public page (/p/{slug}), shared estimates (/e/{token}), an upload link (/u/{token}), a signing link (/sign/{token}), /apply or MyHome (/myhome) loads only the page, not the whole app.
-const isPublicPage = /^\/([peu]\/[^/]+|sign\/[^/]+|apply|myhome)\/?$/.test(window.location.pathname)
+// A public page (/p/{slug}), shared estimates (/e/{token}), an upload link (/u/{token}), a signing link (/sign/{token}), /apply, MyHome (/myhome),
+// a realtor's co-branded prequal page (/prequal/{name}) or the Partner Center (/partner) loads only the page, not the whole app.
+const isPublicPage = /^\/([peu]\/[^/]+|sign\/[^/]+|prequal\/[^/]+|apply|myhome|partner)\/?$/.test(window.location.pathname)
 const root = createRoot(document.getElementById('root')!)
 void (isPublicPage ? import('./PublicApp.tsx') : import('./App.tsx')).then(({ default: Root }) =>
   root.render(

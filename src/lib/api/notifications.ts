@@ -9,7 +9,7 @@ import { db, unwrap } from './client'
 // app shows your own, marks them read, keeps your settings and turns phone
 // push on for a device.
 
-export type NotificationKind = 'reply' | 'needs_matching' | 'send_failed' | 'opted_out' | 'scheduled_sent' | 'scheduled_stopped' | 'page_submission' | 'estimate_picked' | 'nurture_reply' | 'lead_added' | 'stage_request' | 'intake_submitted' | 'intake_returned' | 'myhome_request' | 'test'
+export type NotificationKind = 'reply' | 'needs_matching' | 'send_failed' | 'opted_out' | 'scheduled_sent' | 'scheduled_stopped' | 'page_submission' | 'estimate_picked' | 'nurture_reply' | 'lead_added' | 'stage_request' | 'intake_submitted' | 'intake_returned' | 'myhome_request' | 'partner_request' | 'partner_lead' | 'test'
 
 export interface AppNotification {
   id: string
@@ -36,6 +36,8 @@ export const NOTIFICATION_KINDS: { kind: Exclude<NotificationKind, 'test'>; labe
   { kind: 'intake_submitted', label: 'An intake interview is ready for your review', pushDefault: true },
   { kind: 'intake_returned', label: 'An intake you ran is sent back with a question', pushDefault: true },
   { kind: 'myhome_request', label: 'A borrower asks for something or reports goal progress in MyHome', pushDefault: true },
+  { kind: 'partner_request', label: 'A realtor asks for a pre-approval letter in the Partner Center', pushDefault: true },
+  { kind: 'partner_lead', label: "A buyer fills out a realtor's co-branded prequal link", pushDefault: true },
   { kind: 'needs_matching', label: 'A message needs matching', adminsOnly: true, pushDefault: true },
 ]
 

@@ -6,6 +6,10 @@ import { Button } from '@/components/ui/button'
 import { Card, confirmAction, EmptyState, PageHeader, SearchInput, ToggleChip, ToggleChipGroup } from '@/components/shared'
 import { TONE_CLASS } from '@/components/messages/tone'
 import { PartnerDialog } from '@/components/partners/PartnerDialog'
+import { PartnerCenterRow } from '@/components/partners/PartnerCenterRow'
+import { PartnerRequestsPanel } from '@/components/partners/PartnerRequestsPanel'
+import { usePartnerLogins } from '@/lib/api/partnerCenter'
+import type { PartnerLogin } from '@/lib/partners/portal'
 import { useOrgMembers } from '@/lib/api/loans'
 import { useDeletePartner, usePartners, type Partner } from '@/lib/api/partners'
 import { useAuth } from '@/lib/auth/context'
@@ -28,6 +32,7 @@ const ADDED_FROM: Record<Partner['addedFrom'], string> = {
   file_team: "Added from a file's team",
   website: 'Added from the website partner form',
   manual: 'Added by hand',
+  sms: 'Signed up by texting PARTNER',
 }
 
 function ConsentChips({ partner }: { partner: Partner }) {
@@ -82,7 +87,7 @@ function RelationshipLine({ partner, loName, today }: { partner: Partner; loName
   )
 }
 
-function PartnerCard({ partner, canEdit, onEdit, loName, today }: { partner: Partner; canEdit: boolean; onEdit: () => void; loName: string | null; today: string }) {
+function PartnerCard({ partner, canEdit, onEdit, loName, today, login }: { partner: Partner; canEdit: boolean; onEdit: () => void; loName: string | null; today: string; login: PartnerLogin | undefined }) {
   const remove = useDeletePartner()
   const [showClosed, setShowClosed] = useState(false)
   const { open, closed } = splitFiles(partner.files)
@@ -141,6 +146,7 @@ function PartnerCard({ partner, canEdit, onEdit, loName, today }: { partner: Par
           )}
         </div>
         <RelationshipLine partner={partner} loName={loName} today={today} />
+        {partner.kind === 'realtor' && <PartnerCenterRow partner={partner} login={login} canEdit={canEdit} />}
         <ConsentChips partner={partner} />
 
         <div className="border-t pt-2">
@@ -189,6 +195,9 @@ export function PartnersPage() {
   // ?q= opens the list already searched (Today's "View partner").
   const [search, setSearch] = useState(() => new URLSearchParams(window.location.search).get('q') ?? '')
   const [kind, setKind] = useState<PartnerKind | null>(null)
+  // Partner Center realtors (invited or opted in by text) apart from deal contacts (from contracts and files).
+  const [program, setProgram] = useState<Partner['program'] | null>(null)
+  const logins = usePartnerLogins()
   const [editing, setEditing] = useState<Partner | 'new' | null>(null)
   const members = useOrgMembers()
   const myId = state.status === 'signedIn' ? state.user.id : null
@@ -202,9 +211,9 @@ export function PartnersPage() {
   const stagesReady = all.some((p) => p.stage !== undefined)
   const scoped = useMemo(() => (stagesReady ? filterByStage(all.map((p) => ({ ...p, stage: p.stage! })), { stage: null, mineOf: mine ? myId : null }) : all), [all, stagesReady, mine, myId])
   const rows = useMemo(() => {
-    const found = searchPartners(scoped, search).filter((p) => (!kind || p.kind === kind) && (!stage || p.stage === stage))
+    const found = searchPartners(scoped, search).filter((p) => (!kind || p.kind === kind) && (!stage || p.stage === stage) && (!program || (p.kind === 'realtor' && p.program === program)))
     return followUpFirst ? byFollowUp(found) : found
-  }, [scoped, search, kind, stage, followUpFirst])
+  }, [scoped, search, kind, stage, followUpFirst, program])
   const counts = (k: PartnerKind) => all.filter((p) => p.kind === k).length
   const loName = (id: string | null) => (id ? (members.data?.find((m) => m.id === id)?.name ?? null) : null)
 
@@ -233,6 +242,7 @@ export function PartnersPage() {
 
       {partners.isSuccess && (
         <>
+          <PartnerRequestsPanel canDecide={state.status === 'signedIn' && state.user.role !== null} />
           {stagesReady && (
             <div className="mb-3 flex flex-wrap items-center gap-2">
               <ToggleChipGroup>
@@ -243,6 +253,9 @@ export function PartnersPage() {
               <span className="mx-1 hidden h-5 w-px bg-border sm:block" />
               <ToggleChip label="My partners" pressed={mine} onChange={setMine} />
               <ToggleChip label="Follow-up first" pressed={followUpFirst} onChange={setFollowUpFirst} />
+              <span className="mx-1 hidden h-5 w-px bg-border sm:block" />
+              <ToggleChip label={`Partner Center · ${all.filter((p) => p.kind === 'realtor' && p.program === 'partner_center').length}`} pressed={program === 'partner_center'} onChange={(p) => setProgram(p ? 'partner_center' : null)} />
+              <ToggleChip label={`Deal contacts · ${all.filter((p) => p.kind === 'realtor' && p.program === 'contact').length}`} pressed={program === 'contact'} onChange={(p) => setProgram(p ? 'contact' : null)} />
             </div>
           )}
           <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
@@ -266,7 +279,7 @@ export function PartnersPage() {
           ) : (
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
               {rows.map((p) => (
-                <PartnerCard key={p.id} partner={p} canEdit={canEdit} onEdit={() => setEditing(p)} loName={loName(p.assignedLoId)} today={today} />
+                <PartnerCard key={p.id} partner={p} canEdit={canEdit} onEdit={() => setEditing(p)} loName={loName(p.assignedLoId)} today={today} login={logins.data?.get(p.id)} />
               ))}
             </div>
           )}

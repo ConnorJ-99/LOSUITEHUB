@@ -6,6 +6,7 @@ import { cn } from 'cn'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
@@ -159,6 +160,14 @@ export function TeamChip({ members, onAssign, onCustom }: { members: TeamMember[
                   </DropdownMenuItem>
                 ))}
                 {m.allowCustom && onCustom && <DropdownMenuItem onSelect={() => onCustom(m.role)}>{m.name ? 'Change name…' : 'Enter name…'}</DropdownMenuItem>}
+                {m.share && (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuCheckboxItem checked={m.share.on} onSelect={(e) => e.preventDefault()} onCheckedChange={(on) => m.share!.onChange(on === true)} title="Their Partner Center shows this file's stage and key dates. Never documents, figures or notes.">
+                      Share progress with agent
+                    </DropdownMenuCheckboxItem>
+                  </>
+                )}
                 {m.name && (
                   <>
                     <DropdownMenuSeparator />

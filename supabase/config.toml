@@ -5,3 +5,8 @@
 # and checks that key itself (Settings → Grok; Connor, 2026-12-15).
 [functions.grok-tools]
 verify_jwt = false
+
+# partner-portal serves the public co-branded prequal page and Zuop's PARTNER
+# webhook (X-Intake-Secret), and checks every other caller itself (Connor, 2026-12-16).
+[functions.partner-portal]
+verify_jwt = false

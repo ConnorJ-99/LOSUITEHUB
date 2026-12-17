@@ -110,6 +110,8 @@ export interface TeamMember {
   options?: string[]
   /** Offer "Enter name…" for outside contacts (title, agents). */
   allowCustom?: boolean
+  /** A Partner Center agent: Share progress with agent (their portal shows stage and dates). */
+  share?: { on: boolean; onChange: (on: boolean) => void }
 }
 
 /** "Assigned team 2/4" with a dropdown chip per role. Filled dot = assigned; hollow dot and italic "Unassigned" = open. */

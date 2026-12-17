@@ -116,8 +116,12 @@ export const FEATURES = {
   signing: false,
   /** The Today dashboard (off 2026-12-13): the Pipeline is home, with your tasks in its Tasks panel. */
   today: false,
-  /** The Partner center page (off 2026-12-13). Agents, title and insurance stay on each file, and people added there are still saved. */
-  partnerCenter: false,
+  /**
+   * The Partner Center (off 2026-12-13; back on 2026-12-16, Connor: "Yes, as planned"): the page, realtor
+   * invites and logins, "Share progress with agent" on a file, the realtors' portal (/partner) and their
+   * co-branded prequal links (/prequal/<name>). Off hides all of it; logins and records stay.
+   */
+  partnerCenter: true,
   /** Quick Links (off 2026-12-13): the page and the "Show on Quick Links" box on a lender. */
   quickLinks: false,
   /** Contacts, Everyone (off 2026-12-13). Closed loans, with the CSV import, is its own page. */

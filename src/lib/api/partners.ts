@@ -28,7 +28,13 @@ export interface Partner {
   nextFollowUpOn: string | null
   lastMetOn: string | null
   source: string | null
-  addedFrom: 'file_team' | 'website' | 'manual'
+  addedFrom: 'file_team' | 'website' | 'manual' | 'sms'
+  /** Partner Center (invited or opted in by text) or a deal contact (from a contract or file). */
+  program: 'contact' | 'partner_center'
+  /** The co-branded prequal link's name (/prequal/<slug>), and the realtor's pictures in partner-brand. */
+  slug: string | null
+  headshotPath: string | null
+  logoPath: string | null
   createdAt: string
   /** Files you can see that they're on. */
   files: (PartnerFile & { stage: PipelineStage })[]
@@ -58,6 +64,10 @@ interface PartnerRow {
   last_met_on?: string | null
   source?: string | null
   added_from: Partner['addedFrom']
+  program?: Partner['program']
+  slug?: string | null
+  headshot_path?: string | null
+  logo_path?: string | null
   created_at: string
   team: {
     role: string
@@ -135,6 +145,10 @@ function toPartner(r: PartnerRow): Partner {
     lastMetOn: r.last_met_on ?? null,
     source: r.source ?? null,
     addedFrom: r.added_from,
+    program: r.program ?? 'contact',
+    slug: r.slug ?? null,
+    headshotPath: r.headshot_path ?? null,
+    logoPath: r.logo_path ?? null,
     createdAt: r.created_at,
     // A file you can't see comes back without its loan.
     files: r.team.flatMap((t) => {
