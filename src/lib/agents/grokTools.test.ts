@@ -12,7 +12,7 @@ describe('Settings → Grok', () => {
     expect(Object.values(off.permissions).every((v) => v === false)).toBe(true)
     const on = readGrokToolsStatus({ connected: true, last4: 'ab12', madeAt: '2026-12-15T10:00:00Z', lastUsedAt: null, read: true, notes: 'yes' })
     expect(on).toMatchObject({ connected: true, last4: 'ab12', lastUsedAt: null })
-    expect(on.permissions).toEqual({ read: true, tasks: false, notes: false, stage: false, loanDetails: false, documents: false, clients: false })
+    expect(on.permissions).toEqual({ read: true, tasks: false, notes: false, stage: false, loanDetails: false, documents: false, clients: false, partners: false, milestones: false, conditions: false, upload: false })
   })
   it('builds the address from the project URL', () => {
     expect(grokToolsAddress('https://abc.supabase.co/')).toBe('https://abc.supabase.co/functions/v1/grok-tools')

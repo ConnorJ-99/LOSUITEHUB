@@ -3,10 +3,10 @@
 // so `npm run function:paste -- grok-tools` can inline it. Tested in
 // rules.test.ts.
 
-export type Permission = 'read' | 'tasks' | 'notes' | 'stage' | 'loanDetails' | 'documents' | 'clients'
+export type Permission = 'read' | 'tasks' | 'notes' | 'stage' | 'loanDetails' | 'documents' | 'clients' | 'partners' | 'milestones' | 'conditions' | 'upload'
 export type Access = Record<Permission, boolean>
 
-export const PERMISSIONS: readonly Permission[] = ['read', 'tasks', 'notes', 'stage', 'loanDetails', 'documents', 'clients']
+export const PERMISSIONS: readonly Permission[] = ['read', 'tasks', 'notes', 'stage', 'loanDetails', 'documents', 'clients', 'partners', 'milestones', 'conditions', 'upload']
 
 // ---------------------------------------------------------------------------
 // The key
@@ -54,6 +54,38 @@ export type LoanField = keyof typeof LOAN_FIELDS
 /** Loan purposes a new file can start with (the same list as New Lead). */
 export const CLIENT_PURPOSES = ['purchase', 'refinance_rate_term', 'refinance_cash_out', 'heloc', 'heloan'] as const
 export type ClientPurpose = (typeof CLIENT_PURPOSES)[number]
+
+/** Loan types (mortgage_type). */
+export const LOAN_TYPES = ['conventional', 'fha', 'va', 'usda_rural', 'other'] as const
+export type LoanType = (typeof LOAN_TYPES)[number]
+
+/** Partner kinds, and the file roles a partner can fill (each needs its kind). */
+export const PARTNER_KINDS = ['realtor', 'title', 'insurance', 'builder', 'referral', 'other'] as const
+export type PartnerKind = (typeof PARTNER_KINDS)[number]
+export const PARTNER_ROLES = { buyer_agent: 'realtor', listing_agent: 'realtor', title: 'title', escrow_officer: 'title', insurance_agent: 'insurance' } as const
+export type PartnerRole = keyof typeof PARTNER_ROLES
+
+/** The loan's own key dates Grok may set. closing_date is the scheduled closing; closing a file stays with a person. */
+export const LOAN_DATES = ['contract_date', 'option_end_date', 'closing_date'] as const
+export type LoanDate = (typeof LOAN_DATES)[number]
+/** Checklist steps that close or fund a file: a person marks those in MPS-HQ. */
+export const PERSON_ONLY_STEPS = ['closing', 'funded'] as const
+export const PERSON_ONLY_MILESTONES = ['closed', 'funded'] as const
+
+export const CONDITION_PARTIES = ['borrower', 'title', 'realtor', 'processor_lo', 'appraisal'] as const
+export const CONDITION_STATUSES = ['outstanding', 'requested', 'received', 'submitted', 'cleared', 'waived'] as const
+export type ConditionParty = (typeof CONDITION_PARTIES)[number]
+export type ConditionStatus = (typeof CONDITION_STATUSES)[number]
+
+/** Kinds Grok may file an upload as. */
+export const UPLOAD_KINDS = [
+  'paystub', 'w2', 'form_1099', 'tax_return', 'business_return', 'profit_loss', 'bank_statement', 'investment_statement', 'photo_id', 'award_letter',
+  'gift_letter', 'divorce_decree', 'bankruptcy_papers', 'explanation_letter', 'mortgage_statement', 'insurance_declarations', 'lease', 'appraisal',
+  'title_commitment', 'purchase_contract', 'contract_addendum', 'closing_disclosure', 'other',
+] as const
+export type UploadKind = (typeof UPLOAD_KINDS)[number]
+/** The largest upload, after decoding. The bucket takes 25 MB; base64 in one MCP message makes 10 MB the sensible limit. */
+export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 
 export const TOOLS: readonly ToolDef[] = [
   {
@@ -154,7 +186,7 @@ export const TOOLS: readonly ToolDef[] = [
     permission: 'clients',
     title: 'Add a new client',
     description:
-      "Adds a new lead file in the Lead stage, assigned to this login, the way New Lead does in MPS-HQ: first and last name plus an email or phone. Nothing is sent to the borrower. One person, one record: if someone in MPS-HQ already has that email or phone, nothing is added and you get their contactId and files. To start a new loan for that same person (a repeat or refi client with no open file), call again with only existingContactId (and purpose). Never put a Social Security number in any field.",
+      "Adds a new borrower file (for example from an email inquiry), assigned to this login, the way New Lead does in MPS-HQ: first and last name plus an email or phone. Optional: purpose, loan type, purchase price, loan amount, a starting stage (an active one; Lead if left out) and a first note. Nothing is sent to the borrower. One person, one record: if someone in MPS-HQ already has that email or phone, nothing is added and you get their contactId and files. To start a new loan for that same person (a repeat or refi client with no open file), call again with existingContactId instead of name, email and phone. Never put a Social Security number in any field.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -163,9 +195,164 @@ export const TOOLS: readonly ToolDef[] = [
         email: { type: 'string', maxLength: 254 },
         phone: { type: 'string', description: 'US phone, 10 digits.' },
         purpose: { type: 'string', enum: [...CLIENT_PURPOSES], description: 'Defaults to purchase.' },
+        loanType: { type: 'string', enum: [...LOAN_TYPES] },
+        purchasePrice: { type: 'number', description: 'Dollars.' },
+        loanAmount: { type: 'number', description: 'Dollars.' },
+        stage: { type: 'string', enum: [...MOVABLE_STAGES], description: 'Defaults to lead.' },
+        note: { type: 'string', maxLength: 4000, description: 'Saved as a note marked "From Grok:".' },
         referralSource: { type: 'string', maxLength: 120, description: "Who sent them, e.g. a realtor's name." },
         existingContactId: { type: 'string', description: 'Only to add a new file for a person already in MPS-HQ (the contactId create_client gave back).' },
       },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'list_partners',
+    permission: 'partners',
+    title: 'Find realtors and partners',
+    description: "Lists the company's partners (realtors, title, insurance, builders, referral sources) with partnerId, kind, name, company, email, phone, license and office address. Filter by part of a name, company or email, or by kind. get_file shows who is on each file and in which role.",
+    inputSchema: {
+      type: 'object',
+      properties: { search: { type: 'string', maxLength: 80 }, kind: { type: 'string', enum: [...PARTNER_KINDS] } },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'add_partner',
+    permission: 'partners',
+    title: 'Add a partner',
+    description: "Adds a realtor, title officer, insurance agent or other partner to the company's Partners list. Needs a name and an email or phone. If a partner with that email already exists, nothing is added and you get their partnerId.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        kind: { type: 'string', enum: [...PARTNER_KINDS] },
+        name: { type: 'string', maxLength: 120 },
+        company: { type: 'string', maxLength: 120, description: 'Brokerage or company.' },
+        email: { type: 'string', maxLength: 254 },
+        phone: { type: 'string', description: 'US phone, 10 digits.' },
+        licenseNumber: { type: 'string', maxLength: 40 },
+        officeAddress: { type: 'string', maxLength: 200 },
+      },
+      required: ['kind', 'name'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'update_partner',
+    permission: 'partners',
+    title: 'Update a partner',
+    description: "Changes a partner's name, company, email, phone, license or office address. Only the fields you give change; nothing is blanked out. Files the partner is on show the new details.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        partnerId: { type: 'string', description: 'From list_partners or get_file.' },
+        name: { type: 'string', maxLength: 120 },
+        company: { type: 'string', maxLength: 120 },
+        email: { type: 'string', maxLength: 254 },
+        phone: { type: 'string' },
+        licenseNumber: { type: 'string', maxLength: 40 },
+        officeAddress: { type: 'string', maxLength: 200 },
+      },
+      required: ['partnerId'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'link_partner_to_file',
+    permission: 'partners',
+    title: 'Put a partner on a file',
+    description: `Puts a partner on a loan file's team in one role: ${Object.keys(PARTNER_ROLES).join(', ')}. Agents must be realtors, title and escrow must be title partners, the insurance agent an insurance partner. If someone else already has that role, nothing changes unless replace is true.`,
+    inputSchema: {
+      type: 'object',
+      properties: { loanId: id('loan'), partnerId: { type: 'string' }, role: { type: 'string', enum: Object.keys(PARTNER_ROLES) }, replace: { type: 'boolean' } },
+      required: ['loanId', 'partnerId', 'role'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'update_milestones',
+    permission: 'milestones',
+    title: 'Record milestones and dates',
+    description: `Sets a file's key dates (${LOAN_DATES.join(', ')}) and marks checklist steps done with the day they happened (get_file lists the steps by key: contract, appraisal = appraisal ordered, appraisal_received, submit = submitted to underwriting, approval = conditional approval, ctc = clear to close, and more). A step can also be marked partnerNotified once its update went to the realtors, so it isn't sent twice; get_file shows partnerNotifiedAt. Reaching a milestone moves the file's stage forward, as in MPS-HQ. Closing and funding are marked by a person.`,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        loanId: id('loan'),
+        dates: { type: 'object', properties: Object.fromEntries(LOAN_DATES.map((d) => [d, { type: 'string', description: 'YYYY-MM-DD' }])), additionalProperties: false },
+        steps: {
+          type: 'array',
+          maxItems: 20,
+          items: {
+            type: 'object',
+            properties: { step: { type: 'string', description: 'The step key from get_file.' }, doneOn: { type: 'string', description: 'YYYY-MM-DD; today if left out on a step not done yet.' }, partnerNotified: { type: 'boolean' } },
+            required: ['step'],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ['loanId'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'add_condition',
+    permission: 'conditions',
+    title: 'Add a condition',
+    description: `Adds a condition to a loan file (for example from a lender's conditional approval), outstanding until it changes. Party: ${CONDITION_PARTIES.join(', ')} (borrower if left out). It is not shown in MyHome until a person switches that on.`,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        loanId: id('loan'),
+        body: { type: 'string', maxLength: 1000, description: "The condition's words." },
+        party: { type: 'string', enum: [...CONDITION_PARTIES] },
+        dueOn: { type: 'string', description: 'YYYY-MM-DD' },
+        notes: { type: 'string', maxLength: 2000 },
+      },
+      required: ['loanId', 'body'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'update_condition',
+    permission: 'conditions',
+    title: 'Update a condition',
+    description: `Changes a condition's words, party, due date, notes or status (${CONDITION_STATUSES.join(', ')}), for example received when the borrower sends the document. Only the fields you give change.`,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        conditionId: id('condition'),
+        body: { type: 'string', maxLength: 1000 },
+        party: { type: 'string', enum: [...CONDITION_PARTIES] },
+        status: { type: 'string', enum: [...CONDITION_STATUSES] },
+        dueOn: { type: 'string', description: 'YYYY-MM-DD' },
+        notes: { type: 'string', maxLength: 2000 },
+      },
+      required: ['conditionId'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'clear_condition',
+    permission: 'conditions',
+    title: 'Clear a condition',
+    description: 'Marks a condition cleared (the lender signed it off). The condition stays on the file.',
+    inputSchema: { type: 'object', properties: { conditionId: id('condition') }, required: ['conditionId'], additionalProperties: false },
+  },
+  {
+    name: 'upload_document',
+    permission: 'upload',
+    title: 'Upload a document',
+    description: `Saves a PDF or photo (JPEG, PNG, HEIC) to a loan file, up to 10 MB, sent as base64 in contentBase64. Optional: the kind (${UPLOAD_KINDS.join(', ')}) and a conditionId to file it under (the condition needs a document slot, as move_document). It is not shared in MyHome.`,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        loanId: id('loan'),
+        fileName: { type: 'string', maxLength: 150 },
+        contentBase64: { type: 'string', description: 'The file itself, base64.' },
+        kind: { type: 'string', enum: [...UPLOAD_KINDS] },
+        conditionId: { type: 'string' },
+      },
+      required: ['loanId', 'fileName', 'contentBase64'],
       additionalProperties: false,
     },
   },
@@ -183,6 +370,10 @@ export const PERMISSION_LABEL: Record<Permission, string> = {
   loanDetails: 'Edit loan details',
   documents: 'Organize documents',
   clients: 'Add new clients',
+  partners: 'Realtors and deal contacts',
+  milestones: 'Milestones and dates',
+  conditions: 'Manage conditions',
+  upload: 'Upload documents',
 }
 
 // ---------------------------------------------------------------------------
@@ -212,12 +403,45 @@ const cleanText = (v: unknown, max: number): string | null => {
 }
 
 /** A real calendar date YYYY-MM-DD within 5 years either way of today. */
-export function checkDate(v: unknown, today: string): Checked<string> {
-  if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return bad('Give the due date as YYYY-MM-DD.')
+export function checkDate(v: unknown, today: string, label = 'due date'): Checked<string> {
+  if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return bad(`Give the ${label} as YYYY-MM-DD.`)
   const d = new Date(`${v}T00:00:00Z`)
-  if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== v) return bad('That due date is not a real date.')
+  if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== v) return bad(`That ${label} is not a real date.`)
   const years = Math.abs(d.getTime() - new Date(`${today}T00:00:00Z`).getTime()) / (365.25 * 864e5)
-  return years > 5 ? bad('That due date is too far away.') : { ok: true, value: v }
+  return years > 5 ? bad(`That ${label} is too far away.`) : { ok: true, value: v }
+}
+
+/** An email, lower case; null when not given. */
+function checkEmail(v: unknown): Checked<string | null> {
+  if (v == null || v === '') return { ok: true, value: null }
+  const e = (cleanText(v, 254) ?? '').toLowerCase()
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) ? { ok: true, value: e } : bad('That email does not look right.')
+}
+
+/** A US phone shown as (214) 555-0100 and its 10 digits; null when not given. */
+function checkPhone(v: unknown): Checked<{ phone: string; phone10: string } | null> {
+  if (v == null || v === '') return { ok: true, value: null }
+  const raw = typeof v === 'string' || typeof v === 'number' ? String(v) : ''
+  const digits = raw.replace(/\D/g, '')
+  const ten = digits.length === 11 && digits.startsWith('1') ? digits.slice(1) : digits
+  if (ten.length !== 10 || /[a-z]/i.test(raw)) return bad('Give a US phone number with 10 digits.')
+  return { ok: true, value: { phone: `(${ten.slice(0, 3)}) ${ten.slice(3, 6)}-${ten.slice(6)}`, phone10: ten } }
+}
+
+/** Dollars between $1,000 and $100,000,000, as update_loan_details takes them; null when not given. */
+function checkMoney(v: unknown, field: string): Checked<number | null> {
+  if (v == null || v === '') return { ok: true, value: null }
+  const n = typeof v === 'number' ? v : typeof v === 'string' ? Number(v.replace(/[$,\s]/g, '')) : NaN
+  if (!Number.isFinite(n) || n < 1000 || n > 100_000_000) return bad(`${field} should be in dollars, between $1,000 and $100,000,000.`)
+  return { ok: true, value: Math.round(n * 100) / 100 }
+}
+
+/** Optional words: null when not given, refused when too long or holding an SSN. */
+function optionalText(v: unknown, field: string, max: number): Checked<string | null> {
+  if (v == null || v === '') return { ok: true, value: null }
+  const t = cleanText(v, max)
+  if (!t) return bad(`${field} is up to ${max.toLocaleString('en-US')} characters.`)
+  return hasSsn(t) ? bad(SSN_REFUSED) : { ok: true, value: t }
 }
 
 export function checkTask(args: Record<string, unknown>, today: string): Checked<{ loanId: string; title: string; dueOn: string | null }> {
@@ -287,19 +511,35 @@ export interface NewClient {
   phone10: string | null
   purpose: ClientPurpose
   referralSource: string | null
+  loanType: LoanType | null
+  purchasePrice: number | null
+  loanAmount: number | null
+  /** Where the new file starts; lead unless asked. */
+  stage: MovableStage
+  /** The first note, already marked "From Grok: ", or null. */
+  note: string | null
 }
 
-/** A new client from Grok: what New Lead asks for (first and last name, and an email or phone), checked. */
+/** A new client from Grok: what New Lead asks for (first and last name, and an email or phone), checked, plus the file's first facts. */
 export function checkClient(args: Record<string, unknown>): Checked<NewClient> {
   const purpose = args.purpose == null || args.purpose === '' ? 'purchase' : CLIENT_PURPOSES.find((p) => p === args.purpose)
   if (!purpose) return bad(`purpose is one of: ${CLIENT_PURPOSES.join(', ')}.`)
-  let referralSource: string | null = null
-  if (args.referralSource != null && args.referralSource !== '') {
-    referralSource = cleanText(args.referralSource, 120)
-    if (!referralSource) return bad('referralSource is up to 120 characters.')
-    if (hasSsn(referralSource)) return bad(SSN_REFUSED)
+  const referral = optionalText(args.referralSource, 'referralSource', 120)
+  if (!referral.ok) return referral
+  const loanType = args.loanType == null || args.loanType === '' ? null : LOAN_TYPES.find((t) => t === args.loanType)
+  if (loanType === undefined) return bad(`loanType is one of: ${LOAN_TYPES.join(', ')}.`)
+  const price = checkMoney(args.purchasePrice, 'purchasePrice')
+  if (!price.ok) return price
+  const amount = checkMoney(args.loanAmount, 'loanAmount')
+  if (!amount.ok) return amount
+  const stage = args.stage == null || args.stage === '' ? 'lead' : MOVABLE_STAGES.find((s) => s === args.stage)
+  if (!stage) return bad(`stage is one of: ${MOVABLE_STAGES.join(', ')}.`)
+  const note = optionalText(args.note, 'note', 4000)
+  if (!note.ok) return note
+  const none = {
+    firstName: '', lastName: '', email: null, phone: null, phone10: null, purpose, referralSource: referral.value,
+    loanType, purchasePrice: price.value, loanAmount: amount.value, stage, note: note.value ? NOTE_PREFIX + note.value : null,
   }
-  const none = { firstName: '', lastName: '', email: null, phone: null, phone10: null, purpose, referralSource }
   if (args.existingContactId != null && args.existingContactId !== '') {
     if (!isId(args.existingContactId)) return bad('Give the existingContactId create_client gave back.')
     return { ok: true, value: { ...none, existingContactId: args.existingContactId } }
@@ -309,24 +549,220 @@ export function checkClient(args: Record<string, unknown>): Checked<NewClient> {
   if (!firstName || !lastName) return bad('Give a first and last name (up to 60 characters each).')
   if (hasSsn(`${firstName} ${lastName}`)) return bad(SSN_REFUSED)
   if (/[\r\n\t]|\d{3}/.test(firstName + lastName)) return bad('A name is words on one line, without numbers.')
-  let email: string | null = null
-  if (args.email != null && args.email !== '') {
-    const e = (cleanText(args.email, 254) ?? '').toLowerCase()
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) return bad('That email does not look right.')
-    email = e
+  const email = checkEmail(args.email)
+  if (!email.ok) return email
+  const phone = checkPhone(args.phone)
+  if (!phone.ok) return phone
+  if (!email.value && !phone.value) return bad('Give an email or a phone number, as New Lead asks.')
+  return { ok: true, value: { ...none, existingContactId: null, firstName, lastName, email: email.value, phone: phone.value?.phone ?? null, phone10: phone.value?.phone10 ?? null } }
+}
+
+// ---- Partners ----
+
+export interface PartnerFields {
+  kind?: PartnerKind
+  name?: string
+  company?: string
+  email?: string
+  phone?: string
+  /** For the duplicate check. */
+  phone10?: string
+  licenseNumber?: string
+  officeAddress?: string
+}
+
+/** add_partner (kind, name and an email or phone) or update_partner (partnerId and at least one field). Only given fields come back. */
+export function checkPartner(args: Record<string, unknown>, mode: 'add' | 'update'): Checked<{ partnerId: string | null; fields: PartnerFields }> {
+  const fields: PartnerFields = {}
+  if (mode === 'update' && !isId(args.partnerId)) return bad('Give the partnerId from list_partners or get_file.')
+  if (mode === 'add' || (args.kind != null && args.kind !== '')) {
+    const kind = PARTNER_KINDS.find((k) => k === args.kind)
+    if (!kind) return bad(`kind is one of: ${PARTNER_KINDS.join(', ')}.`)
+    if (mode === 'update') return bad("A partner's kind can't be changed from Grok.")
+    fields.kind = kind
   }
-  let phone: string | null = null
-  let phone10: string | null = null
-  if (args.phone != null && args.phone !== '') {
-    const raw = typeof args.phone === 'string' || typeof args.phone === 'number' ? String(args.phone) : ''
-    const digits = raw.replace(/\D/g, '')
-    const ten = digits.length === 11 && digits.startsWith('1') ? digits.slice(1) : digits
-    if (ten.length !== 10 || /[a-z]/i.test(raw)) return bad('Give a US phone number with 10 digits.')
-    phone10 = ten
-    phone = `(${ten.slice(0, 3)}) ${ten.slice(3, 6)}-${ten.slice(6)}`
+  if (mode === 'add' || (args.name != null && args.name !== '')) {
+    const name = cleanText(args.name, 120)
+    if (!name || /[\r\n\t]/.test(name)) return bad('Give the name on one line (up to 120 characters).')
+    if (hasSsn(name)) return bad(SSN_REFUSED)
+    fields.name = name
   }
-  if (!email && !phone) return bad('Give an email or a phone number, as New Lead asks.')
-  return { ok: true, value: { ...none, existingContactId: null, firstName, lastName, email, phone, phone10 } }
+  for (const [key, field, max] of [['company', 'company', 120], ['licenseNumber', 'licenseNumber', 40], ['officeAddress', 'officeAddress', 200]] as const) {
+    const t = optionalText(args[key], field, max)
+    if (!t.ok) return t
+    if (t.value) fields[key] = t.value
+  }
+  const email = checkEmail(args.email)
+  if (!email.ok) return email
+  if (email.value) fields.email = email.value
+  const phone = checkPhone(args.phone)
+  if (!phone.ok) return phone
+  if (phone.value) {
+    fields.phone = phone.value.phone
+    fields.phone10 = phone.value.phone10
+  }
+  if (mode === 'add' && !fields.email && !fields.phone) return bad('Give an email or a phone number for the partner.')
+  if (mode === 'update' && Object.keys(fields).length === 0) return bad('Nothing to change: give the fields to update.')
+  return { ok: true, value: { partnerId: mode === 'update' ? (args.partnerId as string) : null, fields } }
+}
+
+export function checkPartnerLink(args: Record<string, unknown>): Checked<{ loanId: string; partnerId: string; role: PartnerRole; replace: boolean }> {
+  if (!isId(args.loanId)) return bad('Give the loanId from list_files.')
+  if (!isId(args.partnerId)) return bad('Give the partnerId from list_partners.')
+  const role = (Object.keys(PARTNER_ROLES) as PartnerRole[]).find((r) => r === args.role)
+  if (!role) return bad(`role is one of: ${Object.keys(PARTNER_ROLES).join(', ')}.`)
+  return { ok: true, value: { loanId: args.loanId, partnerId: args.partnerId, role, replace: args.replace === true } }
+}
+
+// ---- Milestones and dates ----
+
+export interface StepUpdate {
+  step: string
+  /** The day it happened; null keeps the day already recorded, or today for a step not done yet. */
+  doneOn: string | null
+  /** true marks the partners told now, false clears that mark, null leaves it. */
+  partnerNotified: boolean | null
+}
+
+export function checkMilestones(args: Record<string, unknown>, today: string): Checked<{ loanId: string; dates: Partial<Record<LoanDate, string>>; steps: StepUpdate[] }> {
+  if (!isId(args.loanId)) return bad('Give the loanId from list_files.')
+  const dates: Partial<Record<LoanDate, string>> = {}
+  if (args.dates != null) {
+    if (typeof args.dates !== 'object' || Array.isArray(args.dates)) return bad('Give dates as fields and YYYY-MM-DD values.')
+    for (const [field, value] of Object.entries(args.dates as Record<string, unknown>)) {
+      const key = LOAN_DATES.find((d) => d === field)
+      if (!key) return bad(`${field} can't be set from Grok. Dates allowed: ${LOAN_DATES.join(', ')}.`)
+      const d = checkDate(value, today, field)
+      if (!d.ok) return d
+      dates[key] = d.value
+    }
+  }
+  const steps: StepUpdate[] = []
+  if (args.steps != null) {
+    if (!Array.isArray(args.steps) || args.steps.length > 20) return bad('Give steps as a list (up to 20).')
+    for (const s of args.steps as unknown[]) {
+      if (!s || typeof s !== 'object' || Array.isArray(s)) return bad('Each step is { step, doneOn, partnerNotified }.')
+      const r = s as Record<string, unknown>
+      if (typeof r.step !== 'string' || !/^[a-z0-9_]{1,40}$/.test(r.step)) return bad('Give each step by its key from get_file, e.g. appraisal_received.')
+      if ((PERSON_ONLY_STEPS as readonly string[]).includes(r.step)) return bad(`${r.step} is marked by a person in MPS-HQ.`)
+      if (steps.some((x) => x.step === r.step)) return bad(`${r.step} is listed twice.`)
+      let doneOn: string | null = null
+      if (r.doneOn != null && r.doneOn !== '') {
+        const d = checkDate(r.doneOn, today, `${r.step} date`)
+        if (!d.ok) return d
+        if (d.value > today) return bad(`${r.step} can't be done on a day that hasn't come yet.`)
+        doneOn = d.value
+      }
+      if (r.partnerNotified != null && typeof r.partnerNotified !== 'boolean') return bad('partnerNotified is true or false.')
+      steps.push({ step: r.step, doneOn, partnerNotified: (r.partnerNotified as boolean | undefined) ?? null })
+    }
+  }
+  if (Object.keys(dates).length === 0 && steps.length === 0) return bad('Nothing to change: give dates or steps.')
+  return { ok: true, value: { loanId: args.loanId, dates, steps } }
+}
+
+// ---- Conditions ----
+
+export interface ConditionFields {
+  body?: string
+  party?: ConditionParty
+  status?: ConditionStatus
+  dueOn?: string
+  notes?: string
+}
+
+/** add_condition (loanId and body) or update_condition (conditionId and at least one field). */
+export function checkCondition(args: Record<string, unknown>, mode: 'add' | 'update', today: string): Checked<{ id: string; fields: ConditionFields }> {
+  const idKey = mode === 'add' ? 'loanId' : 'conditionId'
+  if (!isId(args[idKey])) return bad(mode === 'add' ? 'Give the loanId from list_files.' : 'Give the conditionId from get_file.')
+  const fields: ConditionFields = {}
+  if (mode === 'add' || (args.body != null && args.body !== '')) {
+    const body = cleanText(args.body, 1000)
+    if (!body) return bad("Give the condition's words (up to 1,000 characters).")
+    if (hasSsn(body)) return bad(SSN_REFUSED)
+    fields.body = body
+  }
+  if (args.party != null && args.party !== '') {
+    const party = CONDITION_PARTIES.find((p) => p === args.party)
+    if (!party) return bad(`party is one of: ${CONDITION_PARTIES.join(', ')}.`)
+    fields.party = party
+  }
+  if (mode === 'update' && args.status != null && args.status !== '') {
+    const status = CONDITION_STATUSES.find((s) => s === args.status)
+    if (!status) return bad(`status is one of: ${CONDITION_STATUSES.join(', ')}.`)
+    fields.status = status
+  }
+  if (args.dueOn != null && args.dueOn !== '') {
+    const d = checkDate(args.dueOn, today)
+    if (!d.ok) return d
+    fields.dueOn = d.value
+  }
+  const notes = optionalText(args.notes, 'notes', 2000)
+  if (!notes.ok) return notes
+  if (notes.value) fields.notes = notes.value
+  if (mode === 'update' && Object.keys(fields).length === 0) return bad('Nothing to change: give the fields to update.')
+  return { ok: true, value: { id: args[idKey] as string, fields } }
+}
+
+// ---- Uploads ----
+
+/** The file's type from its first bytes (never from its name). */
+export function sniffType(bytes: Uint8Array): { contentType: string; ext: string } | null {
+  const at = (i: number, ...b: number[]) => b.every((x, j) => bytes[i + j] === x)
+  if (at(0, 0x25, 0x50, 0x44, 0x46, 0x2d)) return { contentType: 'application/pdf', ext: '.pdf' }
+  if (at(0, 0xff, 0xd8, 0xff)) return { contentType: 'image/jpeg', ext: '.jpg' }
+  if (at(0, 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) return { contentType: 'image/png', ext: '.png' }
+  const brand = String.fromCharCode(...bytes.slice(8, 12))
+  if (at(4, 0x66, 0x74, 0x79, 0x70) && ['heic', 'heix', 'mif1', 'msf1', 'heis'].includes(brand)) return { contentType: 'image/heic', ext: '.heic' }
+  return null
+}
+
+/** Storage path, as the app makes it: <organization>/<loan>/<random>-<cleaned file name>. */
+export function storagePathFor(organizationId: string, loanId: string, fileName: string, id: string): string {
+  const clean = fileName.normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^\w.-]+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '').slice(-80) || 'file'
+  return `${organizationId}/${loanId}/${id}-${clean}`
+}
+
+export interface Upload {
+  loanId: string
+  fileName: string
+  bytes: Uint8Array<ArrayBuffer>
+  contentType: string
+  kind: UploadKind
+  conditionId: string | null
+}
+
+export function checkUpload(args: Record<string, unknown>): Checked<Upload> {
+  if (!isId(args.loanId)) return bad('Give the loanId from list_files.')
+  const name = cleanText(args.fileName, 150)
+  if (!name) return bad('Give a file name (up to 150 characters).')
+  if (/[\\/:*?"<>|\r\n\t]/.test(name)) return bad('A file name cannot have \\ / : * ? " < > |')
+  if (hasSsn(name)) return bad(SSN_REFUSED)
+  const kind = args.kind == null || args.kind === '' ? 'other' : UPLOAD_KINDS.find((k) => k === args.kind)
+  if (!kind) return bad(`kind is one of: ${UPLOAD_KINDS.join(', ')}.`)
+  let conditionId: string | null = null
+  if (args.conditionId != null && args.conditionId !== '') {
+    if (!isId(args.conditionId)) return bad('Give the conditionId from get_file.')
+    conditionId = args.conditionId
+  }
+  if (typeof args.contentBase64 !== 'string') return bad('Send the file itself in contentBase64.')
+  const b64 = args.contentBase64.replace(/^data:[^,]*,/, '').replace(/\s+/g, '')
+  if (!b64 || !/^[A-Za-z0-9+/]+={0,2}$/.test(b64) || b64.length % 4 === 1) return bad('contentBase64 is not base64.')
+  if (Math.floor((b64.length * 3) / 4) > MAX_UPLOAD_BYTES + 2) return bad('That file is over 10 MB.')
+  let bytes: Uint8Array<ArrayBuffer>
+  try {
+    bytes = Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0))
+  } catch {
+    return bad('contentBase64 is not base64.')
+  }
+  if (bytes.length === 0) return bad('That file is empty.')
+  if (bytes.length > MAX_UPLOAD_BYTES) return bad('That file is over 10 MB.')
+  const type = sniffType(bytes)
+  if (!type) return bad("That file isn't a PDF or photo (JPEG, PNG, HEIC).")
+  // The name ends in the file's real type.
+  const exts = type.ext === '.jpg' ? ['.jpg', '.jpeg'] : [type.ext]
+  const fileName = exts.some((e) => name.toLowerCase().endsWith(e)) ? name : `${name.replace(/\.(pdf|jpe?g|png|heic)$/i, '')}${type.ext}`
+  return { ok: true, value: { loanId: args.loanId, fileName, bytes, contentType: type.contentType, kind, conditionId } }
 }
 
 /** The new name keeps the old file's type (.pdf etc.). */
@@ -370,7 +806,7 @@ export const rpcResult = (id: RpcRequest['id'], result: unknown) => ({ jsonrpc: 
 export const rpcError = (id: RpcRequest['id'], code: number, message: string) => ({ jsonrpc: '2.0' as const, id: id ?? null, error: { code, message } })
 
 export const INSTRUCTIONS =
-  "MPS-HQ is MPS Mortgage's loan-file system. You act for the loan officer who connected you and see only their files. Only the tools their switches allow are listed. You can't delete anything, send anything to a borrower, or store a Social Security number. Use list_files to find a file's loanId first, and before adding a client."
+  "MPS-HQ is MPS Mortgage's loan-file system. You act for the loan officer who connected you and see only their files. Only the tools their switches allow are listed. You can add and change, never delete; you can't send anything to a borrower or partner, or store a Social Security number. Use list_files to find a file's loanId first, and before adding a client; get_file shows its team, dates, steps, conditions and documents."
 
 export function initializeResult(requested: unknown) {
   const protocolVersion = PROTOCOL_VERSIONS.find((v) => v === requested) ?? PROTOCOL_VERSIONS[0]
@@ -416,7 +852,22 @@ export const EXAMPLE_ARGS: Record<string, Record<string, unknown>> = {
   update_loan_details: { loanId: EXAMPLE_LOAN, changes: { loan_amount: 350000, note_rate: 6.875 } },
   rename_document: { documentId: EXAMPLE_LOAN, name: 'Pay stub Nov 2026' },
   move_document: { documentId: EXAMPLE_LOAN, conditionId: EXAMPLE_LOAN },
-  create_client: { firstName: 'Jane', lastName: 'Smith', email: 'jane@example.com', phone: '214-555-0100', purpose: 'purchase', referralSource: 'Realtor Pat Lee' },
+  create_client: {
+    firstName: 'Jane', lastName: 'Smith', email: 'jane@example.com', phone: '214-555-0100', purpose: 'purchase', loanType: 'conventional',
+    purchasePrice: 425000, loanAmount: 403750, stage: 'pre_qualified', note: 'Emailed in from Zillow; wants to buy in spring.', referralSource: 'Realtor Pat Lee',
+  },
+  list_partners: { search: 'Keller', kind: 'realtor' },
+  add_partner: { kind: 'realtor', name: 'Pat Lee', company: 'Keller Williams Frisco', email: 'pat@example.com', phone: '972-555-0100', licenseNumber: '0123456' },
+  update_partner: { partnerId: EXAMPLE_LOAN, phone: '972-555-0199' },
+  link_partner_to_file: { loanId: EXAMPLE_LOAN, partnerId: EXAMPLE_LOAN, role: 'buyer_agent' },
+  update_milestones: {
+    loanId: EXAMPLE_LOAN, dates: { contract_date: '2026-12-10', closing_date: '2027-01-15' },
+    steps: [{ step: 'appraisal', doneOn: '2026-12-12' }, { step: 'approval', doneOn: '2026-12-16', partnerNotified: true }],
+  },
+  add_condition: { loanId: EXAMPLE_LOAN, body: 'Letter of explanation for the October deposit', party: 'borrower', dueOn: '2026-12-20' },
+  update_condition: { conditionId: EXAMPLE_LOAN, status: 'received', notes: 'Borrower emailed it 12/17.' },
+  clear_condition: { conditionId: EXAMPLE_LOAN },
+  upload_document: { loanId: EXAMPLE_LOAN, fileName: 'LOE October deposit.pdf', contentBase64: 'JVBERi0xLjQK', kind: 'explanation_letter', conditionId: EXAMPLE_LOAN },
 }
 
 /** What a GET with a valid key returns: every action, whether this key may use it, and the exact JSON to POST. */

@@ -12,27 +12,41 @@
 // Each call is logged in ai_runs (task_type grok_tool) and each change in the
 // loan change log as "Done by Grok for <person>".
 //
-// Secrets: none to add. SUPABASE_DB_URL is provided by Supabase.
+// upload_document checks the file as the person, then puts the bytes in the
+// private loan-files bucket with the service key (the Storage API has no
+// "as this person" without their login) and records it as the person.
+//
+// Secrets: none to add. SUPABASE_DB_URL, SUPABASE_URL and
+// SUPABASE_SERVICE_ROLE_KEY are provided by Supabase.
 
 import postgres from 'npm:postgres@3.4.5'
 import {
   bearerKey,
   changeReason,
   checkClient,
+  checkCondition,
   checkLoanChanges,
+  checkMilestones,
   checkNote,
+  checkPartner,
+  checkPartnerLink,
   checkStage,
   checkTask,
+  checkUpload,
   describeActions,
   gateTool,
   initializeResult,
   isId,
   isNotification,
   listResult,
+  PARTNER_KINDS,
+  PARTNER_ROLES,
+  PERSON_ONLY_MILESTONES,
   readRpc,
   renamedFile,
   rpcError,
   rpcResult,
+  storagePathFor,
   toolText,
   type Access,
   type RpcRequest,
@@ -60,7 +74,8 @@ async function findPerson(key: string): Promise<Person | null> {
   const hash = await sha256Hex(key)
   const rows = await sql`
     select a.user_id, a.organization_id, coalesce(nullif(trim(p.full_name), ''), p.email) as name,
-           a.can_read, a.can_tasks, a.can_notes, a.can_stage, a.can_loan_details, a.can_documents, a.can_clients
+           a.can_read, a.can_tasks, a.can_notes, a.can_stage, a.can_loan_details, a.can_documents, a.can_clients,
+           a.can_partners, a.can_milestones, a.can_conditions, a.can_upload
     from public.grok_tool_access a
     join public.organization_members m on m.user_id = a.user_id and m.organization_id = a.organization_id
     join public.profiles p on p.id = a.user_id
@@ -72,7 +87,10 @@ async function findPerson(key: string): Promise<Person | null> {
     userId: r.user_id,
     organizationId: r.organization_id,
     name: r.name,
-    access: { read: r.can_read, tasks: r.can_tasks, notes: r.can_notes, stage: r.can_stage, loanDetails: r.can_loan_details, documents: r.can_documents, clients: r.can_clients },
+    access: {
+      read: r.can_read, tasks: r.can_tasks, notes: r.can_notes, stage: r.can_stage, loanDetails: r.can_loan_details, documents: r.can_documents, clients: r.can_clients,
+      partners: r.can_partners, milestones: r.can_milestones, conditions: r.can_conditions, upload: r.can_upload,
+    },
   }
 }
 
@@ -80,8 +98,40 @@ type Tx = postgres.TransactionSql
 interface Done {
   text: string
   loanId?: string | null
-  /** A line for the loan change log (changes the database trigger doesn't log itself). */
-  log?: { field: string; oldValue?: string | null; newValue: string }
+  /** Lines for the loan change log (changes the database triggers don't log themselves). */
+  log?: Log | Log[]
+}
+interface Log {
+  field: string
+  oldValue?: string | null
+  newValue: string
+}
+/** What a call did outside the database, to undo if the transaction fails. */
+interface Ctx {
+  uploadedPath: string | null
+}
+
+// ---------------------------------------------------------------------------
+// The loan-files bucket (Storage API, service key; paths are checked as the person first)
+// ---------------------------------------------------------------------------
+
+const STORAGE = `${Deno.env.get('SUPABASE_URL')}/storage/v1/object`
+const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
+const storageHeaders = { Authorization: `Bearer ${SERVICE_KEY}`, apikey: SERVICE_KEY }
+
+async function putFile(path: string, bytes: Uint8Array<ArrayBuffer>, contentType: string) {
+  const r = await fetch(`${STORAGE}/loan-files/${path}`, { method: 'POST', headers: { ...storageHeaders, 'Content-Type': contentType, 'x-upsert': 'false' }, body: bytes })
+  if (!r.ok) {
+    console.error('grok-tools upload', r.status, await r.text().catch(() => ''))
+    refuse('The file could not be saved just now. Nothing was changed.')
+  }
+}
+
+/** Takes back a file this call just put in the bucket, when its record wasn't saved (as the app does). */
+async function takeBackFile(path: string) {
+  await fetch(`${STORAGE}/loan-files`, { method: 'DELETE', headers: { ...storageHeaders, 'Content-Type': 'application/json' }, body: JSON.stringify({ prefixes: [path] }) }).catch((e) =>
+    console.error('grok-tools take back upload', e),
+  )
 }
 
 class Refused extends Error {}
@@ -125,7 +175,7 @@ async function companyCheck(tx: Tx, organizationId: string, args: Record<string,
 // The tools (run inside the person's transaction; RLS applies to every query)
 // ---------------------------------------------------------------------------
 
-async function runTool(tx: Tx, tool: string, args: Record<string, unknown>, today: string, person: Person, company: CompanyCheck | null): Promise<Done> {
+async function runTool(tx: Tx, tool: string, args: Record<string, unknown>, today: string, person: Person, company: CompanyCheck | null, ctx: Ctx): Promise<Done> {
   switch (tool) {
     case 'list_files': {
       const search = typeof args.search === 'string' ? args.search.trim().slice(0, 80) : ''
@@ -150,20 +200,30 @@ async function runTool(tx: Tx, tool: string, args: Record<string, unknown>, toda
     case 'get_file': {
       if (!isId(args.loanId)) refuse('Give the loanId from list_files.')
       const [loan] = await tx`
-        select id, stage, purpose, mortgage_type, occupancy, loan_amount, purchase_price, note_rate, term_months, program_name,
-               lender_name, lender_loan_number, arive_loan_number, closing_date::text, funding_date::text, next_action, stage_changed_at::date::text as in_stage_since
+        select id, organization_id, stage, purpose, mortgage_type, occupancy, loan_amount, purchase_price, note_rate, term_months, program_name,
+               lender_name, lender_loan_number, arive_loan_number, contract_date::text, option_end_date::text, closing_date::text, funding_date::text,
+               next_action, stage_changed_at::date::text as in_stage_since
         from public.loans where id = ${args.loanId as string}`
       if (!loan) refuse(NOT_FOUND)
-      const [borrowers, tasks, notes, conditions, documents] = await Promise.all([
+      const { organization_id: org, ...loanFacts } = loan
+      const [borrowers, tasks, notes, conditions, documents, team, steps] = await Promise.all([
         tx`select trim(c.first_name || ' ' || c.last_name) as name, lb.role from public.loan_borrowers lb join public.contacts c on c.id = lb.contact_id where lb.loan_id = ${loan.id} order by (lb.role <> 'primary')`,
         tx`select id, title, due_on::text from public.tasks where loan_id = ${loan.id} and completed_at is null order by due_on nulls last, created_at`,
         tx`select kind, body, created_at::date::text as written_on from public.notes where loan_id = ${loan.id} order by created_at desc limit 10`,
-        tx`select c.id, c.body, c.status, c.party, exists (select 1 from public.document_requests r where r.condition_id = c.id) as has_document_slot
+        tx`select c.id, c.body, c.status, c.party, c.due_on::text, c.notes, exists (select 1 from public.document_requests r where r.condition_id = c.id) as has_document_slot
            from public.loan_conditions c where c.loan_id = ${loan.id} order by c.position, c.created_at`,
         tx`select d.id, d.file_name, d.kind, r.condition_id from public.loan_documents d left join public.document_requests r on r.id = d.document_request_id
            where d.loan_id = ${loan.id} order by d.created_at desc limit 100`,
+        tx`select t.role, t.partner_id as "partnerId", coalesce(nullif(trim(t.name), ''), nullif(trim(pr.full_name), ''), pr.email) as name, t.company, t.email, t.phone,
+                  p.license_number as "licenseNumber", p.office_address as "officeAddress", (t.profile_id is not null) as "onOurTeam"
+           from public.loan_team_members t left join public.partners p on p.id = t.partner_id left join public.profiles pr on pr.id = t.profile_id
+           where t.loan_id = ${loan.id} order by t.role`,
+        tx`select st.key as step, st.name, st.milestone, ls.status, ls.done_on::text as "doneOn", ls.partner_notified_at as "partnerNotifiedAt"
+           from public.step_templates st left join public.loan_steps ls on ls.loan_id = ${loan.id} and ls.step_key = st.key
+           where st.organization_id = ${org} and st.active and (st.purposes is null or ${loan.purpose}::public.loan_purpose = any(st.purposes))
+           order by st.step_group, st.sort_order`,
       ])
-      return { text: JSON.stringify({ loan, borrowers, openTasks: tasks, latestNotes: notes, conditions, documents }), loanId: loan.id }
+      return { text: JSON.stringify({ loan: loanFacts, borrowers, team, steps, openTasks: tasks, latestNotes: notes, conditions, documents }), loanId: loan.id }
     }
 
     case 'create_task': {
@@ -286,10 +346,246 @@ async function runTool(tx: Tx, tool: string, args: Record<string, unknown>, toda
         select public.create_lead(${person.organizationId}::uuid, ${v.firstName}::text, ${v.lastName}::text, ${v.email}::text, ${v.phone}::text,
           ${v.purpose}::public.loan_purpose, ${v.referralSource}::text, ${person.userId}::uuid, ${v.existingContactId}::uuid, ${priorLoanId}::uuid) as loan_id`
       const [link] = await tx`select contact_id from public.loan_borrowers where loan_id = ${made.loan_id} and role = 'primary'`
+      // The file's first facts, as the person, through the loan's own columns (its trigger logs the ones it watches).
+      const facts: Record<string, string | number> = {}
+      if (v.loanType) facts.mortgage_type = v.loanType
+      if (v.purchasePrice != null) facts.purchase_price = v.purchasePrice
+      if (v.loanAmount != null) facts.loan_amount = v.loanAmount
+      if (v.stage !== 'lead') facts.stage = v.stage
+      if (Object.keys(facts).length) await tx`update public.loans set ${tx(facts)} where id = ${made.loan_id}`
+      if (v.note) {
+        await tx`insert into public.notes (organization_id, contact_id, loan_id, kind, body)
+                 values (${person.organizationId}::uuid, ${link.contact_id}::uuid, ${made.loan_id}::uuid, 'note'::public.note_kind, ${v.note}::text)`
+      }
+      const added = [v.loanType, v.purchasePrice != null && `price ${v.purchasePrice}`, v.loanAmount != null && `loan ${v.loanAmount}`, v.note && 'a first note'].filter(Boolean)
       return {
-        text: `Added ${name} as a new lead (${v.purpose}), assigned to you${priorLoanId ? ' and linked to their earlier loan' : ''}. Nothing was sent to them. loanId ${made.loan_id}, contactId ${link?.contact_id ?? v.existingContactId}.`,
+        text:
+          `Added ${name} as a new file (${v.purpose}) in ${v.stage}, assigned to you${priorLoanId ? ' and linked to their earlier loan' : ''}${added.length ? `, with ${added.join(', ')}` : ''}. ` +
+          `Nothing was sent to them. loanId ${made.loan_id}, contactId ${link?.contact_id ?? v.existingContactId}.`,
         loanId: made.loan_id,
-        log: { field: 'grok_client_added', newValue: `${name} (${v.purpose})${v.existingContactId ? ', person already in MPS-HQ' : ''}` },
+        log: { field: 'grok_client_added', newValue: `${name} (${v.purpose}, ${v.stage})${v.existingContactId ? ', person already in MPS-HQ' : ''}` },
+      }
+    }
+
+    // ---- Realtors and deal contacts ----
+
+    case 'list_partners': {
+      const search = typeof args.search === 'string' ? args.search.trim().slice(0, 80) : ''
+      const kind = PARTNER_KINDS.find((k) => k === args.kind) ?? ''
+      const like = '%' + search.replace(/[%_\\]/g, '\\$&') + '%'
+      const rows = await tx`
+        select id as "partnerId", kind, name, company, email, phone, license_number as "licenseNumber", office_address as "officeAddress",
+          (select count(*)::int from public.loan_team_members t where t.partner_id = p.id) as files
+        from public.partners p
+        where p.organization_id = ${person.organizationId}
+          and (${kind}::text = '' or p.kind::text = ${kind}::text)
+          and (${search}::text = '' or p.name ilike ${like} or p.company ilike ${like} or p.email ilike ${like})
+        order by lower(p.name)
+        limit 60`
+      return { text: rows.length ? JSON.stringify({ partners: rows, shown: rows.length, note: rows.length === 60 ? 'Only the first 60; narrow the search.' : undefined }) : 'No partners match.' }
+    }
+
+    case 'add_partner': {
+      const c = checkPartner(args, 'add')
+      if (!c.ok) return refuse(c.error)
+      const f = c.value.fields
+      const same = await tx`
+        select id as "partnerId", kind, name, company, email, phone from public.partners
+        where organization_id = ${person.organizationId}
+          and ((${f.email ?? null}::text is not null and email_key = ${f.email ?? null}::text) or (${f.phone10 ?? null}::text is not null and phone_digits = ${f.phone10 ?? null}::text))
+        limit 5`
+      if (same.length) refuse(`Already in Partners (same email or phone), so nothing was added: ${JSON.stringify(same)}. Use update_partner to change their details.`)
+      const [row] = await tx`
+        insert into public.partners (organization_id, kind, name, company, email, phone, license_number, office_address, added_from)
+        values (${person.organizationId}::uuid, ${f.kind!}::public.partner_kind, ${f.name!}::text, ${f.company ?? null}::text, ${f.email ?? null}::text,
+                ${f.phone ?? null}::text, ${f.licenseNumber ?? null}::text, ${f.officeAddress ?? null}::text, 'manual')
+        returning id`
+      return { text: `Added ${f.name} (${f.kind}) to Partners. Nothing was sent to them. partnerId ${row.id}.` }
+    }
+
+    case 'update_partner': {
+      const c = checkPartner(args, 'update')
+      if (!c.ok) return refuse(c.error)
+      const f = c.value.fields
+      const [before] = await tx`select id, name, company, email, phone, license_number, office_address from public.partners where id = ${c.value.partnerId!} and organization_id = ${person.organizationId}`
+      if (!before) refuse('No partner with that id. Use list_partners for the partnerId.')
+      if (f.email) {
+        const [other] = await tx`select id, name from public.partners where organization_id = ${person.organizationId} and email_key = ${f.email} and id <> ${before.id}`
+        if (other) refuse(`${other.name} (partnerId ${other.id}) already has that email, so nothing was changed. One person, one record.`)
+      }
+      const set: Record<string, string> = {}
+      if (f.name) set.name = f.name
+      if (f.company) set.company = f.company
+      if (f.email) set.email = f.email
+      if (f.phone) set.phone = f.phone
+      if (f.licenseNumber) set.license_number = f.licenseNumber
+      if (f.officeAddress) set.office_address = f.officeAddress
+      // Column names come only from the fields above. The database copies the new details onto every file the partner is on.
+      const [row] = await tx`update public.partners set ${tx(set)} where id = ${before.id} returning id`
+      if (!row) refuse("This login can't change partners.")
+      const was = Object.keys(set).map((k) => `${k}: ${before[k] ?? '(blank)'} → ${set[k]}`).join('; ')
+      return { text: `Updated ${before.name}: ${was}.` }
+    }
+
+    case 'link_partner_to_file': {
+      const c = checkPartnerLink(args)
+      if (!c.ok) return refuse(c.error)
+      const { loanId, partnerId, role, replace } = c.value
+      const [loan] = await tx`select id, organization_id from public.loans where id = ${loanId}`
+      if (!loan) refuse(NOT_FOUND)
+      const [partner] = await tx`select id, kind::text as kind, name from public.partners where id = ${partnerId} and organization_id = ${loan.organization_id}`
+      if (!partner) refuse('No partner with that id. Use list_partners for the partnerId.')
+      if (partner.kind !== PARTNER_ROLES[role]) refuse(`${partner.name} is a ${partner.kind} partner; the ${role} must be a ${PARTNER_ROLES[role]} partner.`)
+      const [current] = await tx`select id, partner_id, coalesce(nullif(trim(name), ''), 'a team member') as name from public.loan_team_members where loan_id = ${loan.id} and role = ${role}::public.team_role`
+      if (current?.partner_id === partner.id) return { text: `${partner.name} is already the ${role} on this file.`, loanId: loan.id }
+      if (current && !replace) refuse(`${current.name} is already the ${role} on this file, so nothing changed. To put ${partner.name} in their place, call again with replace: true.`)
+      // The database fills the name, company, email and phone from the partner.
+      if (current) {
+        await tx`update public.loan_team_members set partner_id = ${partner.id}, profile_id = null, name = ${partner.name} where id = ${current.id}`
+      } else {
+        await tx`insert into public.loan_team_members (organization_id, loan_id, role, partner_id, name)
+                 values (${loan.organization_id}::uuid, ${loan.id}::uuid, ${role}::public.team_role, ${partner.id}::uuid, ${partner.name}::text)`
+      }
+      return {
+        text: `${partner.name} is now the ${role} on this file${current ? ` (in place of ${current.name})` : ''}. Nothing was sent to them.`,
+        loanId: loan.id,
+        log: { field: `grok_team_${role}`, oldValue: current?.name ?? null, newValue: partner.name },
+      }
+    }
+
+    // ---- Milestones and dates ----
+
+    case 'update_milestones': {
+      const c = checkMilestones(args, today)
+      if (!c.ok) return refuse(c.error)
+      const { loanId, dates, steps } = c.value
+      const [loan] = await tx`select id, organization_id, stage::text as stage, contract_date::text, option_end_date::text, closing_date::text from public.loans where id = ${loanId}`
+      if (!loan) refuse(NOT_FOUND)
+      const logs: Log[] = []
+      const said: string[] = []
+      if (Object.keys(dates).length) {
+        // Column names come only from LOAN_DATES. The loan's trigger logs closing_date; the others are logged here.
+        const [row] = await tx`update public.loans set ${tx(dates as Record<string, string>)} where id = ${loan.id} returning id`
+        if (!row) refuse("This login can't change that file.")
+        for (const [field, value] of Object.entries(dates)) {
+          said.push(`${field} ${value}`)
+          if (field !== 'closing_date' && loan[field] !== value) logs.push({ field: `grok_${field}`, oldValue: loan[field], newValue: value })
+        }
+      }
+      if (steps.length) {
+        const templates = await tx`
+          select key, name, milestone::text as milestone from public.step_templates
+          where organization_id = ${loan.organization_id} and active and key = any(${steps.map((s) => s.step)}::text[])`
+        for (const s of steps) {
+          const t = templates.find((x) => x.key === s.step)
+          if (!t) return refuse(`No step "${s.step}". get_file lists the steps by key.`)
+          if (t.milestone && (PERSON_ONLY_MILESTONES as readonly string[]).includes(t.milestone)) refuse(`${t.name} is marked by a person in MPS-HQ.`)
+          const [was] = await tx`select status::text as status, done_on::text as done_on, partner_notified_at from public.loan_steps where loan_id = ${loan.id} and step_key = ${t.key}`
+          const doneOn = s.doneOn ?? (was?.status === 'done' && was.done_on ? was.done_on : today)
+          const [row] = await tx`
+            insert into public.loan_steps as ls (loan_id, organization_id, step_key, status, done_on, partner_notified_at)
+            values (${loan.id}::uuid, ${loan.organization_id}::uuid, ${t.key}::text, 'done', ${doneOn}::date, case when ${s.partnerNotified}::boolean then now() end)
+            on conflict (loan_id, step_key) do update set status = 'done', done_on = excluded.done_on,
+              partner_notified_at = case when ${s.partnerNotified}::boolean is null then ls.partner_notified_at
+                                         when ${s.partnerNotified}::boolean then coalesce(ls.partner_notified_at, now()) end
+            returning partner_notified_at`
+          // Reaching a milestone moves the file's stage forward in the database, as marking the step in MPS-HQ does.
+          if (t.milestone) {
+            await tx`insert into public.loan_milestones (loan_id, organization_id, milestone, reached_on)
+                     values (${loan.id}::uuid, ${loan.organization_id}::uuid, ${t.milestone}::public.loan_milestone, ${doneOn}::date)
+                     on conflict (loan_id, milestone) do update set reached_on = excluded.reached_on`
+          }
+          const notified = row.partner_notified_at ? ', partners notified' : ''
+          said.push(`${t.name} done ${doneOn}${notified}`)
+          const before = was ? `${was.status} ${was.done_on ?? ''}${was.partner_notified_at ? ', partners notified' : ''}`.trim() : null
+          const after = `done ${doneOn}${notified}`
+          if (before !== after) logs.push({ field: `grok_step_${t.key}`, oldValue: before, newValue: after })
+        }
+      }
+      const [now] = await tx`select stage::text as stage from public.loans where id = ${loan.id}`
+      return {
+        text: `Saved: ${said.join('; ')}.${now.stage !== loan.stage ? ` The file moved from ${loan.stage} to ${now.stage}.` : ''} Nothing was sent to anyone.`,
+        loanId: loan.id,
+        log: logs,
+      }
+    }
+
+    // ---- Conditions ----
+
+    case 'add_condition': {
+      const c = checkCondition(args, 'add', today)
+      if (!c.ok) return refuse(c.error)
+      const f = c.value.fields
+      const [row] = await tx`
+        insert into public.loan_conditions (organization_id, loan_id, body, party, due_on, notes, position)
+        select l.organization_id, l.id, ${f.body!}::text, ${f.party ?? 'borrower'}::public.condition_party, ${f.dueOn ?? null}::date, ${f.notes ?? null}::text,
+               coalesce((select max(c.position) + 1 from public.loan_conditions c where c.loan_id = l.id), 0)
+        from public.loans l where l.id = ${c.value.id}
+        returning id`
+      if (!row) refuse(NOT_FOUND)
+      return {
+        text: `Condition added (outstanding, ${f.party ?? 'borrower'}): "${f.body!.slice(0, 80)}". It isn't shown in MyHome. conditionId ${row.id}.`,
+        loanId: c.value.id,
+        log: { field: 'grok_condition_added', newValue: f.body!.slice(0, 200) },
+      }
+    }
+
+    case 'update_condition':
+    case 'clear_condition': {
+      const c = tool === 'clear_condition' ? (isId(args.conditionId) ? { ok: true as const, value: { id: args.conditionId, fields: { status: 'cleared' as const } } } : null) : checkCondition(args, 'update', today)
+      if (!c) return refuse('Give the conditionId from get_file.')
+      if (!c.ok) return refuse(c.error)
+      const f = c.value.fields
+      const [before] = await tx`select id, loan_id, body, status::text as status from public.loan_conditions where id = ${c.value.id}`
+      if (!before) refuse('No condition with that id that this login can see. get_file lists them.')
+      if (tool === 'clear_condition' && before.status === 'cleared') return { text: 'Already cleared.', loanId: before.loan_id }
+      const set: Record<string, string> = {}
+      if (f.body) set.body = f.body
+      if (f.party) set.party = f.party
+      if (f.status) set.status = f.status
+      if (f.dueOn) set.due_on = f.dueOn
+      if (f.notes) set.notes = f.notes
+      // Column names come only from the fields above; the database records the condition's history itself.
+      const [row] = await tx`update public.loan_conditions set ${tx(set)} where id = ${before.id} returning id`
+      if (!row) refuse("This login can't change that condition.")
+      const label = String(before.body).slice(0, 80)
+      return {
+        text: f.status === 'cleared' && tool === 'clear_condition' ? `Cleared: "${label}". It stays on the file.` : `Updated "${label}": ${Object.entries(set).map(([k, v]) => `${k} = ${String(v).slice(0, 80)}`).join(', ')}.`,
+        loanId: before.loan_id,
+        log: { field: f.status ? 'grok_condition_status' : 'grok_condition_changed', oldValue: f.status ? before.status : label, newValue: f.status ?? Object.keys(set).join(', ') },
+      }
+    }
+
+    // ---- Uploads ----
+
+    case 'upload_document': {
+      const c = checkUpload(args)
+      if (!c.ok) return refuse(c.error)
+      const u = c.value
+      const [loan] = await tx`select id, organization_id from public.loans where id = ${u.loanId}`
+      if (!loan) refuse(NOT_FOUND)
+      let slotId: string | null = null
+      let under = ''
+      if (u.conditionId) {
+        const [cond] = await tx`select id, body from public.loan_conditions where id = ${u.conditionId} and loan_id = ${loan.id}`
+        if (!cond) refuse('No condition with that id on the same file.')
+        const [slot] = await tx`select id from public.document_requests where condition_id = ${cond.id} and loan_id = ${loan.id} order by requested_at limit 1`
+        if (!slot) refuse('That condition has no document slot yet, so nothing was saved. Upload without conditionId, or ask the loan officer to add a slot in MPS-HQ.')
+        slotId = slot.id
+        under = ` under the condition "${String(cond.body).slice(0, 80)}"`
+      }
+      const path = storagePathFor(loan.organization_id, loan.id, u.fileName, crypto.randomUUID())
+      await putFile(path, u.bytes, u.contentType)
+      ctx.uploadedPath = path
+      const [row] = await tx`
+        insert into public.loan_documents (organization_id, loan_id, kind, file_name, storage_path, content_type, size_bytes, document_request_id)
+        values (${loan.organization_id}::uuid, ${loan.id}::uuid, ${u.kind}::public.document_kind, ${u.fileName}::text, ${path}::text,
+                ${u.contentType}::text, ${u.bytes.length}::bigint, ${slotId}::uuid)
+        returning id`
+      return {
+        text: `Saved "${u.fileName}" (${Math.max(1, Math.round(u.bytes.length / 1024))} KB, ${u.kind}) to the file${under}. It isn't shared in MyHome. documentId ${row.id}.`,
+        loanId: loan.id,
+        log: { field: 'grok_document_uploaded', newValue: `${u.fileName}${under}`.slice(0, 200) },
       }
     }
   }
@@ -309,6 +605,7 @@ async function callTool(person: Person, name: unknown, rawArgs: unknown) {
 
   let done: Done | null = null
   let failure: string | null = null
+  const ctx: Ctx = { uploadedPath: null }
   try {
     done = await sql.begin(async (tx) => {
       await tx`select set_config('request.jwt.claims', ${claims}, true), set_config('request.jwt.claim.sub', ${person.userId}, true),
@@ -316,16 +613,18 @@ async function callTool(person: Person, name: unknown, rawArgs: unknown) {
       await tx`set local statement_timeout = '15s'`
       const company = tool.name === 'create_client' ? await companyCheck(tx, person.organizationId, args) : null
       await tx`set local role authenticated`
-      const out = await runTool(tx, tool.name, args, today, person, company)
+      const out = await runTool(tx, tool.name, args, today, person, company, ctx)
       await tx`reset role`
-      if (out.log && out.loanId) {
+      for (const log of out.log && out.loanId ? [out.log].flat() : []) {
         await tx`insert into public.loan_change_log (organization_id, loan_id, field, old_value, new_value, changed_by, reason)
-                 select l.organization_id, l.id, ${out.log.field}::text, ${out.log.oldValue ?? null}::text, ${out.log.newValue}::text, ${person.userId}::uuid, ${reason}::text
-                 from public.loans l where l.id = ${out.loanId}`
+                 select l.organization_id, l.id, ${log.field}::text, ${log.oldValue ?? null}::text, ${log.newValue}::text, ${person.userId}::uuid, ${reason}::text
+                 from public.loans l where l.id = ${out.loanId!}`
       }
       return out
     })
   } catch (e) {
+    // A file put in the bucket by a call that didn't finish leaves no trace.
+    if (ctx.uploadedPath) await takeBackFile(ctx.uploadedPath)
     // 42501: Row Level Security said no (for example a role that can't add files).
     const denied = (e as { code?: string } | null)?.code === '42501'
     failure = e instanceof Refused ? e.message : denied ? "This MPS-HQ login isn't allowed to do that. Nothing was changed." : 'MPS-HQ could not do that just now. Nothing was changed.'

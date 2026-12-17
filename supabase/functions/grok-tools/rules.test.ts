@@ -3,6 +3,11 @@ import {
   bearerKey,
   changeReason,
   checkClient,
+  checkCondition,
+  checkMilestones,
+  checkPartner,
+  checkPartnerLink,
+  checkUpload,
   describeActions,
   EXAMPLE_ARGS,
   checkDate,
@@ -20,6 +25,8 @@ import {
   readRpc,
   renamedFile,
   SSN_REFUSED,
+  sniffType,
+  storagePathFor,
   TOOLS,
   type Access,
   wantsEventStream,
@@ -27,8 +34,8 @@ import {
 
 const KEY = 'mpsg_' + 'a1'.repeat(32)
 const LOAN = '11111111-2222-4333-8444-555555555555'
-const none: Access = { read: false, tasks: false, notes: false, stage: false, loanDetails: false, documents: false, clients: false }
-const all: Access = { read: true, tasks: true, notes: true, stage: true, loanDetails: true, documents: true, clients: true }
+const none: Access = { read: false, tasks: false, notes: false, stage: false, loanDetails: false, documents: false, clients: false, partners: false, milestones: false, conditions: false, upload: false }
+const all: Access = { read: true, tasks: true, notes: true, stage: true, loanDetails: true, documents: true, clients: true, partners: true, milestones: true, conditions: true, upload: true }
 
 describe('bearerKey', () => {
   it('reads a personal key from the header', () => {
@@ -141,7 +148,10 @@ describe('checkClient', () => {
   it('takes what New Lead asks for, cleaned', () => {
     expect(checkClient({ firstName: ' Jane ', lastName: 'TEST', email: ' Jane@Example.com ', phone: '+1 (214) 555-0100' })).toEqual({
       ok: true,
-      value: { existingContactId: null, firstName: 'Jane', lastName: 'TEST', email: 'jane@example.com', phone: '(214) 555-0100', phone10: '2145550100', purpose: 'purchase', referralSource: null },
+      value: {
+        existingContactId: null, firstName: 'Jane', lastName: 'TEST', email: 'jane@example.com', phone: '(214) 555-0100', phone10: '2145550100', purpose: 'purchase', referralSource: null,
+        loanType: null, purchasePrice: null, loanAmount: null, stage: 'lead', note: null,
+      },
     })
     const r = checkClient({ firstName: 'Jo', lastName: 'TEST', phone: '214.555.0100', purpose: 'heloc', referralSource: ' Pat Lee ' })
     expect(r.ok && r.value).toMatchObject({ email: null, phone10: '2145550100', purpose: 'heloc', referralSource: 'Pat Lee' })
@@ -158,9 +168,112 @@ describe('checkClient', () => {
   it('a new file for someone already here needs only their id', () => {
     expect(checkClient({ existingContactId: LOAN, purpose: 'refinance_rate_term' })).toEqual({
       ok: true,
-      value: { existingContactId: LOAN, firstName: '', lastName: '', email: null, phone: null, phone10: null, purpose: 'refinance_rate_term', referralSource: null },
+      value: { existingContactId: LOAN, firstName: '', lastName: '', email: null, phone: null, phone10: null, purpose: 'refinance_rate_term', referralSource: null,
+        loanType: null, purchasePrice: null, loanAmount: null, stage: 'lead', note: null,
+      },
     })
     expect(checkClient({ existingContactId: 'abc' }).ok).toBe(false)
+  })
+  it("takes the file's first facts: loan type, price, amount, stage and a note", () => {
+    const r = checkClient({ firstName: 'Jane', lastName: 'TEST', phone: '2145550100', loanType: 'fha', purchasePrice: '$425,000', loanAmount: 410112.5, stage: 'pre_qualified', note: ' From an email ' })
+    expect(r.ok && r.value).toMatchObject({ loanType: 'fha', purchasePrice: 425000, loanAmount: 410112.5, stage: 'pre_qualified', note: NOTE_PREFIX + 'From an email' })
+    const base = { firstName: 'Jane', lastName: 'TEST', phone: '2145550100' }
+    expect(checkClient({ ...base, loanType: 'jumbo' }).ok).toBe(false)
+    expect(checkClient({ ...base, purchasePrice: 425 }).ok).toBe(false)
+    expect(checkClient({ ...base, stage: 'closed' }).ok).toBe(false)
+    expect(checkClient({ ...base, stage: 'lost' }).ok).toBe(false)
+    expect(checkClient({ ...base, note: 'SSN 123-45-6789' })).toEqual({ ok: false, error: SSN_REFUSED })
+  })
+})
+
+describe('checkPartner and checkPartnerLink', () => {
+  it('adds a partner with a kind, a name and an email or phone', () => {
+    const r = checkPartner({ kind: 'realtor', name: ' Pat Lee ', company: 'KW', email: 'Pat@X.com', phone: '972 555 0100', licenseNumber: '0123456' }, 'add')
+    expect(r).toEqual({
+      ok: true,
+      value: { partnerId: null, fields: { kind: 'realtor', name: 'Pat Lee', company: 'KW', email: 'pat@x.com', phone: '(972) 555-0100', phone10: '9725550100', licenseNumber: '0123456' } },
+    })
+    expect(checkPartner({ kind: 'realtor', name: 'Pat' }, 'add').ok).toBe(false)
+    expect(checkPartner({ kind: 'lawyer', name: 'Pat', email: 'p@x.com' }, 'add').ok).toBe(false)
+    expect(checkPartner({ kind: 'realtor', email: 'p@x.com' }, 'add').ok).toBe(false)
+  })
+  it('updates only the fields given, never the kind', () => {
+    expect(checkPartner({ partnerId: LOAN, phone: '9725550199' }, 'update')).toEqual({ ok: true, value: { partnerId: LOAN, fields: { phone: '(972) 555-0199', phone10: '9725550199' } } })
+    expect(checkPartner({ partnerId: LOAN }, 'update').ok).toBe(false)
+    expect(checkPartner({ partnerId: LOAN, kind: 'title' }, 'update').ok).toBe(false)
+    expect(checkPartner({ partnerId: 'x', phone: '9725550199' }, 'update').ok).toBe(false)
+  })
+  it('links a partner in a partner role only', () => {
+    expect(checkPartnerLink({ loanId: LOAN, partnerId: LOAN, role: 'listing_agent' })).toEqual({ ok: true, value: { loanId: LOAN, partnerId: LOAN, role: 'listing_agent', replace: false } })
+    expect(checkPartnerLink({ loanId: LOAN, partnerId: LOAN, role: 'processor' }).ok).toBe(false)
+    expect(checkPartnerLink({ loanId: LOAN, partnerId: LOAN, role: 'buyer_agent', replace: true }).ok && true).toBe(true)
+  })
+})
+
+describe('checkMilestones', () => {
+  const today = '2026-12-16'
+  it('takes key dates and steps', () => {
+    expect(checkMilestones({ loanId: LOAN, dates: { contract_date: '2026-12-10', closing_date: '2027-01-15' }, steps: [{ step: 'appraisal' }, { step: 'ctc', doneOn: '2026-12-16', partnerNotified: true }] }, today)).toEqual({
+      ok: true,
+      value: {
+        loanId: LOAN,
+        dates: { contract_date: '2026-12-10', closing_date: '2027-01-15' },
+        steps: [{ step: 'appraisal', doneOn: null, partnerNotified: null }, { step: 'ctc', doneOn: '2026-12-16', partnerNotified: true }],
+      },
+    })
+  })
+  it('refuses other dates, closing and funding steps, future steps and repeats', () => {
+    expect(checkMilestones({ loanId: LOAN, dates: { funding_date: '2026-12-20' } }, today).ok).toBe(false)
+    expect(checkMilestones({ loanId: LOAN, dates: { closing_date: '2026-02-30' } }, today).ok).toBe(false)
+    expect(checkMilestones({ loanId: LOAN, steps: [{ step: 'closing' }] }, today).ok).toBe(false)
+    expect(checkMilestones({ loanId: LOAN, steps: [{ step: 'funded' }] }, today).ok).toBe(false)
+    expect(checkMilestones({ loanId: LOAN, steps: [{ step: 'ctc', doneOn: '2026-12-17' }] }, today).ok).toBe(false)
+    expect(checkMilestones({ loanId: LOAN, steps: [{ step: 'ctc' }, { step: 'ctc' }] }, today).ok).toBe(false)
+    expect(checkMilestones({ loanId: LOAN, steps: [{ step: 'CTC; drop' }] }, today).ok).toBe(false)
+    expect(checkMilestones({ loanId: LOAN }, today).ok).toBe(false)
+  })
+})
+
+describe('checkCondition', () => {
+  const today = '2026-12-16'
+  it('adds with words, an optional party, due date and notes', () => {
+    expect(checkCondition({ loanId: LOAN, body: ' LOE for deposit ', party: 'borrower', dueOn: '2026-12-20' }, 'add', today)).toEqual({
+      ok: true,
+      value: { id: LOAN, fields: { body: 'LOE for deposit', party: 'borrower', dueOn: '2026-12-20' } },
+    })
+    expect(checkCondition({ loanId: LOAN }, 'add', today).ok).toBe(false)
+    expect(checkCondition({ loanId: LOAN, body: 'x', party: 'lender' }, 'add', today).ok).toBe(false)
+    expect(checkCondition({ loanId: LOAN, body: 'SSN 123456789' }, 'add', today)).toEqual({ ok: false, error: SSN_REFUSED })
+  })
+  it('updates the status or other fields given', () => {
+    expect(checkCondition({ conditionId: LOAN, status: 'received' }, 'update', today)).toEqual({ ok: true, value: { id: LOAN, fields: { status: 'received' } } })
+    expect(checkCondition({ conditionId: LOAN, status: 'deleted' }, 'update', today).ok).toBe(false)
+    expect(checkCondition({ conditionId: LOAN }, 'update', today).ok).toBe(false)
+  })
+})
+
+describe('checkUpload', () => {
+  const pdf = btoa('%PDF-1.4\n%test\n')
+  it('takes a PDF or photo, its type from its bytes', () => {
+    const r = checkUpload({ loanId: LOAN, fileName: 'LOE deposit', contentBase64: pdf, kind: 'explanation_letter' })
+    expect(r.ok && { ...r.value, bytes: r.value.bytes.length }).toEqual({ loanId: LOAN, fileName: 'LOE deposit.pdf', bytes: 15, contentType: 'application/pdf', kind: 'explanation_letter', conditionId: null })
+    const named = checkUpload({ loanId: LOAN, fileName: 'scan.PDF', contentBase64: 'data:application/pdf;base64,' + pdf })
+    expect(named.ok && named.value.fileName).toBe('scan.PDF')
+    const jpg = checkUpload({ loanId: LOAN, fileName: 'id.png', contentBase64: btoa(String.fromCharCode(0xff, 0xd8, 0xff, 0xe0, 1, 2)) })
+    expect(jpg.ok && [jpg.value.fileName, jpg.value.contentType, jpg.value.kind]).toEqual(['id.jpg', 'image/jpeg', 'other'])
+  })
+  it('refuses other files, bad base64, big files and SSNs in the name', () => {
+    expect(checkUpload({ loanId: LOAN, fileName: 'a.exe', contentBase64: btoa('MZ\x90\x00') }).ok).toBe(false)
+    expect(checkUpload({ loanId: LOAN, fileName: 'a.pdf', contentBase64: 'not base64!' }).ok).toBe(false)
+    expect(checkUpload({ loanId: LOAN, fileName: 'a.pdf', contentBase64: 'A'.repeat(14_000_004) }).ok).toBe(false)
+    expect(checkUpload({ loanId: LOAN, fileName: '123-45-6789.pdf', contentBase64: pdf })).toEqual({ ok: false, error: SSN_REFUSED })
+    expect(checkUpload({ loanId: LOAN, fileName: 'a/b.pdf', contentBase64: pdf }).ok).toBe(false)
+    expect(checkUpload({ loanId: LOAN, fileName: 'a.pdf', contentBase64: pdf, kind: 'ssn_card' }).ok).toBe(false)
+  })
+  it('knows HEIC and PNG, and makes app-style storage paths', () => {
+    expect(sniffType(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))?.contentType).toBe('image/png')
+    expect(sniffType(new Uint8Array([0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70, 0x68, 0x65, 0x69, 0x63]))?.contentType).toBe('image/heic')
+    expect(storagePathFor('org', 'loan', 'Pay stub (Nov).pdf', 'id')).toBe('org/loan/id-Pay-stub-Nov-.pdf')
   })
 })
 
@@ -211,6 +324,13 @@ describe('GET help', () => {
     expect(checkStage(EXAMPLE_ARGS.move_stage).ok).toBe(true)
     expect(checkLoanChanges(EXAMPLE_ARGS.update_loan_details).ok).toBe(true)
     expect(checkClient(EXAMPLE_ARGS.create_client).ok).toBe(true)
+    expect(checkPartner(EXAMPLE_ARGS.add_partner, 'add').ok).toBe(true)
+    expect(checkPartner(EXAMPLE_ARGS.update_partner, 'update').ok).toBe(true)
+    expect(checkPartnerLink(EXAMPLE_ARGS.link_partner_to_file).ok).toBe(true)
+    expect(checkMilestones(EXAMPLE_ARGS.update_milestones, '2026-12-16').ok).toBe(true)
+    expect(checkCondition(EXAMPLE_ARGS.add_condition, 'add', '2026-12-16').ok).toBe(true)
+    expect(checkCondition(EXAMPLE_ARGS.update_condition, 'update', '2026-12-16').ok).toBe(true)
+    expect(checkUpload(EXAMPLE_ARGS.upload_document).ok).toBe(true)
   })
   it("tells an MCP client's stream request apart from a plain GET", () => {
     expect(wantsEventStream('text/event-stream')).toBe(true)
